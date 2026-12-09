@@ -10,6 +10,7 @@ GLOSSARY.md
 LICENSE
 README.md
 docs/ISSUES_SNAPSHOT.json
+docs/NEON_CONTEXT.md
 docs/adr/0001-tech-stack-and-ide.md
 docs/adr/0002-flight-and-collision-model.md
 docs/agents/domain.md
@@ -19,7 +20,7 @@ scripts/sync-issues.sh
 ````
 
 ## File: README.md
-````markdown
+````
 # Patang: Pygmy Hog Sky Runner (Working Title)
 
 Entry for **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026** — **Category 3 (Event Mini Game)** & **Best AI-Powered Workflow Story**.
@@ -33,7 +34,7 @@ MIT — see [LICENSE](./LICENSE).
 ````
 
 ## File: GLOSSARY.md
-````markdown
+````
 # Patang — Pygmy Hog Sky Runner
 
 An arcade one-button sky runner set across a rooftop kite festival, where a free-flying kite carries a suspended pygmy hog through rival kite lines and sky hazards.
@@ -116,8 +117,15 @@ _Avoid_: Game, match, round, session, attempt
 
 ````
 
+## File: GEMINI.md
+````
+## Wayfinder GitHub Issues Sync Rule
+After creating, editing, commenting on, or closing any GitHub Issue, always run `./scripts/sync-issues.sh`, commit `docs/ISSUES_SNAPSHOT.json` and `docs/NEON_CONTEXT.md` (`chore: refresh GitHub issues snapshot`), and `git push` to `origin/main` so Gemini Web App `Import code` snapshots and `docs/NEON_CONTEXT.md` uploads always include the latest issues and repo context.
+
+````
+
 ## File: docs/adr/0001-tech-stack-and-ide.md
-````markdown
+````
 ---
 status: accepted
 date: 2026-12-09
@@ -145,7 +153,7 @@ We will build *Patang — Pygmy Hog Sky Runner* as a zero-dependency browser web
 ````
 
 ## File: docs/adr/0002-flight-and-collision-model.md
-````markdown
+````
 ---
 status: accepted
 ---

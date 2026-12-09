@@ -8,6 +8,7 @@ if ! gh issue list --state all --limit 100 --json "$FIELDS" > docs/ISSUES_SNAPSH
   gh issue list --state all --limit 100 --json "number,title,state,labels,assignees,body,comments" > docs/ISSUES_SNAPSHOT.json
 fi
 
+TMP_OUT="$(mktemp)"
 {
   echo "# Repo & Wayfinder Context Bundle"
   echo ""
@@ -16,11 +17,11 @@ fi
   git ls-files
   echo '````'
 
-  for f in README.md GLOSSARY.md SPEC.md docs/ARCHITECTURE_AND_WORKFLOW.md docs/adr/*.md; do
-    if [ -f "$f" ]; then
+  for f in README.md GLOSSARY.md SPEC.md GEMINI.md package.json docs/*.md docs/adr/*.md; do
+    if [ -f "$f" ] && [ "$f" != "docs/NEON_CONTEXT.md" ] && [ "$f" != "docs/CODE_BUNDLE.md" ]; then
       echo ""
       echo "## File: $f"
-      echo '````markdown'
+      echo '````'
       cat "$f"
       echo ""
       echo '````'
@@ -33,4 +34,5 @@ fi
   cat docs/ISSUES_SNAPSHOT.json
   echo ""
   echo '````'
-} > docs/NEON_CONTEXT.md
+} > "$TMP_OUT"
+mv "$TMP_OUT" docs/NEON_CONTEXT.md
