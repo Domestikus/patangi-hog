@@ -52,6 +52,10 @@ _Avoid_: Red string, red line, hazard line
 The golden cutting string anchoring a Target Kite to the Rooftops that can be severed by the Player Kite.
 _Avoid_: Golden string, gold line, sliceable line
 
+**Launch Telegraph**:
+The Rooftops warning cue signaling that a Rival Kite is about to ascend into the flight lane.
+_Avoid_: Warning, spawn marker, alert, rooftop indicator
+
 **Sky Hazard**:
 Any non-kite mid-air danger occupying the sky.
 _Avoid_: Mid-air hazard, flying obstacle, aerial trap
@@ -59,6 +63,10 @@ _Avoid_: Mid-air hazard, flying obstacle, aerial trap
 **Thunder Cloud**:
 An upper-sky Sky Hazard that drifts beneath the Wind Ceiling and ends a Run on contact with any part of the Rig.
 _Avoid_: Storm cloud, ceiling trap, lightning hazard
+
+**Sky Phase**:
+One of the four festival times of day—Morning, Afternoon, Golden Sunset, and Neon Night—that mark the escalating pace of a Run.
+_Avoid_: Level, stage, tier, biome, wave
 
 **Wind Ceiling**:
 The soft, non-lethal upper boundary of the flight lane that keeps the Player Kite in view.
@@ -73,6 +81,14 @@ _Avoid_: Ground, floor, bottom, buildings
 **Slice**:
 The act of the Player Kite severing a Target Manja, celebrated in-game with the callout "Kai Po Che!".
 _Avoid_: Cut, kill, destroy, snip
+
+**Multi-Slice**:
+Severing two or more Target Manjas in a single continuous swoop.
+_Avoid_: Multi-cut, double cut, chain cut
+
+**Slice Streak**:
+A sustained sequence of consecutive Slices that multiplies Slice points until its decay window expires.
+_Avoid_: Combo, chain, heat, fever
 
 **Run**:
 A single continuous flight from launch until Game Over.
