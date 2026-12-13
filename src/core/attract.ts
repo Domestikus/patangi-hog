@@ -1,14 +1,11 @@
 import { PHYSICS } from './constants';
+import { clamp } from './spawner';
 import type { RivalKite, RunState } from './types';
 
 export const ATTRACT_SEEDS = [101, 202, 303, 404, 505] as const;
 export const ATTRACT_TAP_COOLDOWN = 0.14;
 export const ATTRACT_MAX_DURATION = 45;
 export const ATTRACT_FADE_DURATION = 0.3;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 /**
  * Pure deterministic kiosk attract-mode autopilot policy (SPEC.md §6).

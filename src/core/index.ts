@@ -8,6 +8,11 @@ export * from './rng';
 export * from './rig';
 export * from './collision';
 export * from './scoring';
-export * from './spawner';
+export {
+  createInitialSpawner,
+  getScrollSpeed,
+  getSkyPhase,
+  stepSpawner,
+} from './spawner';
 export * from './simulation';
 export * from './attract';

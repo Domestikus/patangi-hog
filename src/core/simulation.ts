@@ -2,11 +2,18 @@ import { findLethalCollision, findTargetManjaSlices } from './collision';
 import { PHYSICS, PLAYFIELD } from './constants';
 import { createInitialRig, stepRig } from './rig';
 import { advanceScoreTimers, createInitialScore, recordSlice } from './scoring';
-import { createInitialSpawner, getScrollSpeed, getSkyPhase, stepSpawner } from './spawner';
+import {
+  clamp,
+  computeAloftBobY,
+  computeManjaOffsetX,
+  createInitialSpawner,
+  getScrollSpeed,
+  getSkyPhase,
+  stepSpawner,
+} from './spawner';
 import type { InputFrame, RivalKite, RunEvent, RunState, StepResult, ThunderCloud } from './types';
 
 const BOB_FREQUENCY_HZ = 0.55;
-const BOB_AMPLITUDE_PX = 12;
 const OFFSCREEN_LEFT_CULL_X = -120;
 const SEVERED_MAX_TIME_SEC = 2.5;
 const SEVERED_VX = 55;
@@ -14,10 +21,7 @@ const SEVERED_VY = -95;
 const SEVERED_ROTATION_SPEED = Math.PI;
 const SEVERED_TOP_CULL_Y = -120;
 const SEVERED_RIGHT_CULL_X = PLAYFIELD.width + 160;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
+const TIMER_EPSILON = 1e-9;
 
 function advanceRivalKite(
   kite: RivalKite,
@@ -58,7 +62,7 @@ function advanceRivalKite(
     if (headX < OFFSCREEN_LEFT_CULL_X) {
       return null;
     }
-    if (telegraphRemaining <= 1e-9) {
+    if (telegraphRemaining <= TIMER_EPSILON) {
       return {
         ...kite,
         lifecycle: 'ASCENDING',
@@ -80,9 +84,9 @@ function advanceRivalKite(
 
   if (kite.lifecycle === 'ASCENDING') {
     const ascentElapsed = kite.ascentElapsed + dt;
-    const p =
+    const ascentProgress =
       kite.ascentDuration > 0 ? clamp(ascentElapsed / kite.ascentDuration, 0, 1) : 1;
-    const eased = 1 - Math.pow(1 - p, 3);
+    const eased = 1 - Math.pow(1 - ascentProgress, 3);
     const headY = PHYSICS.rooftopsY + (kite.baseY - PHYSICS.rooftopsY) * eased;
     const headX = anchorX + (PHYSICS.rooftopsY - headY) * Math.tan(kite.manjaAngleRad);
 
@@ -90,7 +94,7 @@ function advanceRivalKite(
       return null;
     }
 
-    if (p >= 1) {
+    if (ascentProgress >= 1) {
       return {
         ...kite,
         lifecycle: 'ALOFT',
@@ -112,13 +116,11 @@ function advanceRivalKite(
   }
 
   // ALOFT
-  const headX = anchorX + kite.anchorOffsetX;
+  const headX = anchorX + (kite.anchorOffsetX || computeManjaOffsetX(kite.baseY, kite.manjaAngleRad));
   if (headX < OFFSCREEN_LEFT_CULL_X) {
     return null;
   }
-  const headY =
-    kite.baseY +
-    Math.sin(2 * Math.PI * BOB_FREQUENCY_HZ * runTimeSec + kite.bobPhase) * BOB_AMPLITUDE_PX;
+  const headY = computeAloftBobY(kite.baseY, runTimeSec, kite.bobPhase);
 
   return {
     ...kite,

@@ -92,7 +92,7 @@ describe('Attract autopilot constants and policy', () => {
     expect(computeAttractTap(targetState, 0)).toBe(false);
   });
 
-  it('enforces Thunder Cloud ceiling avoidance (desiredY >= 155)', () => {
+  it('enforces Thunder Cloud upper-sky avoidance (desiredY >= 155)', () => {
     const base = createRunState(101);
     const cloud: ThunderCloud = {
       id: 10,

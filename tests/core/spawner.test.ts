@@ -93,7 +93,7 @@ describe('Opening beat and Morning phase rules', () => {
     expect(state.rivalKites.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('spawns zero rooftop launchers and zero Thunder Clouds during Morning (0-20 s)', () => {
+  it('spawns zero telegraphed rooftop launches and zero Thunder Clouds during Morning (0-20 s)', () => {
     for (const seed of [11, 22, 33, 44]) {
       let state = createRunState(seed);
       for (let tick = 0; tick < 19 * 60; tick++) {
@@ -198,13 +198,14 @@ describe('Spawner 4 hard passability invariants & anti-repetition', () => {
               PHYSICS.maxFallSpeed * dtTransition,
             );
 
-          if (newlySpawnedKites.length === 1) {
-            const deltaY = res.spawner.lastCorridorCenterY - prevCorridorY;
-            if (deltaY < 0) {
-              expect(-deltaY).toBeLessThanOrEqual(maxUpDelta + 1e-6);
-            } else {
-              expect(deltaY).toBeLessThanOrEqual(maxDownDelta + 1e-6);
-            }
+          const entryKite = newlySpawnedKites[0]!;
+          const entryCorridorY =
+            entryKite.baseY + (entryKite.kind === 'HAZARD' ? -75 : 50);
+          const deltaY = entryCorridorY - prevCorridorY;
+          if (deltaY < 0) {
+            expect(-deltaY).toBeLessThanOrEqual(maxUpDelta + 1e-6);
+          } else {
+            expect(deltaY).toBeLessThanOrEqual(maxDownDelta + 1e-6);
           }
         }
 
