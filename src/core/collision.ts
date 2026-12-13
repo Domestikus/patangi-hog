@@ -5,32 +5,51 @@ import type { GameOverCause, RigState, RivalKite, ThunderCloud, Vec2 } from './t
 const MANJA_HALF_WIDTH = PHYSICS.manjaThickness * 0.5;
 const EPSILON = 1e-9;
 
+interface RigCircle {
+  center: Vec2;
+  radius: number;
+}
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function distSq(ax: number, ay: number, bx: number, by: number): number {
-  const dx = ax - bx;
-  const dy = ay - by;
+function distSq(a: Vec2, b: Vec2): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
   return dx * dx + dy * dy;
 }
 
-function closestPointOnSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): Vec2 {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const abLenSq = abx * abx + aby * aby;
-  if (abLenSq <= EPSILON) {
-    return { x: ax, y: ay };
+function getRigCircles(rig: RigState): readonly [RigCircle, RigCircle] {
+  return [
+    { center: { x: rig.kiteX, y: rig.kiteY }, radius: PHYSICS.kiteHitboxRadius },
+    { center: { x: rig.hogX, y: rig.hogY }, radius: PHYSICS.hogHitboxRadius },
+  ];
+}
+
+function getManjaSegment(kite: RivalKite): readonly [Vec2, Vec2] {
+  return [
+    { x: kite.headX, y: kite.headY },
+    { x: kite.anchorX, y: PHYSICS.rooftopsY },
+  ];
+}
+
+function getCloudSegment(cloud: ThunderCloud): readonly [Vec2, Vec2] {
+  return [
+    { x: cloud.x - cloud.halfLength, y: cloud.y },
+    { x: cloud.x + cloud.halfLength, y: cloud.y },
+  ];
+}
+
+function closestPointOnSegment(point: Vec2, segStart: Vec2, segEnd: Vec2): Vec2 {
+  const segDx = segEnd.x - segStart.x;
+  const segDy = segEnd.y - segStart.y;
+  const segLenSq = segDx * segDx + segDy * segDy;
+  if (segLenSq <= EPSILON) {
+    return segStart;
   }
-  const t = clamp01(((px - ax) * abx + (py - ay) * aby) / abLenSq);
-  return { x: ax + abx * t, y: ay + aby * t };
+  const t = clamp01(((point.x - segStart.x) * segDx + (point.y - segStart.y) * segDy) / segLenSq);
+  return { x: segStart.x + segDx * t, y: segStart.y + segDy * t };
 }
 
 /**
@@ -44,60 +63,63 @@ function segmentToSegmentClosestPoints(
   b0: Vec2,
   b1: Vec2,
 ): { pA: Vec2; pB: Vec2; distSq: number } {
-  const d1x = a1.x - a0.x;
-  const d1y = a1.y - a0.y;
-  const d2x = b1.x - b0.x;
-  const d2y = b1.y - b0.y;
-  const rx = a0.x - b0.x;
-  const ry = a0.y - b0.y;
+  const dirAx = a1.x - a0.x;
+  const dirAy = a1.y - a0.y;
+  const dirBx = b1.x - b0.x;
+  const dirBy = b1.y - b0.y;
+  const offsetX = a0.x - b0.x;
+  const offsetY = a0.y - b0.y;
 
-  const a = d1x * d1x + d1y * d1y;
-  const e = d2x * d2x + d2y * d2y;
-  const f = d2x * rx + d2y * ry;
+  const segALenSq = dirAx * dirAx + dirAy * dirAy;
+  const segBLenSq = dirBx * dirBx + dirBy * dirBy;
+  const segBDotOffset = dirBx * offsetX + dirBy * offsetY;
 
-  let s = 0;
-  let t = 0;
+  let paramA = 0;
+  let paramB = 0;
 
-  if (a <= EPSILON && e <= EPSILON) {
-    return { pA: a0, pB: b0, distSq: distSq(a0.x, a0.y, b0.x, b0.y) };
+  if (segALenSq <= EPSILON && segBLenSq <= EPSILON) {
+    return { pA: a0, pB: b0, distSq: distSq(a0, b0) };
   }
 
-  if (a <= EPSILON) {
-    t = clamp01(f / e);
+  if (segALenSq <= EPSILON) {
+    paramB = clamp01(segBDotOffset / segBLenSq);
   } else {
-    const c = d1x * rx + d1y * ry;
-    if (e <= EPSILON) {
-      s = clamp01(-c / a);
+    const segADotOffset = dirAx * offsetX + dirAy * offsetY;
+    if (segBLenSq <= EPSILON) {
+      paramA = clamp01(-segADotOffset / segALenSq);
     } else {
-      const b = d1x * d2x + d1y * d2y;
-      const denom = a * e - b * b;
-      s = denom > EPSILON ? clamp01((b * f - c * e) / denom) : 0;
-      t = (b * s + f) / e;
+      const segADotSegB = dirAx * dirBx + dirAy * dirBy;
+      const denom = segALenSq * segBLenSq - segADotSegB * segADotSegB;
+      paramA =
+        denom > EPSILON
+          ? clamp01((segADotSegB * segBDotOffset - segADotOffset * segBLenSq) / denom)
+          : 0;
+      paramB = (segADotSegB * paramA + segBDotOffset) / segBLenSq;
 
-      if (t < 0) {
-        t = 0;
-        s = clamp01(-c / a);
-      } else if (t > 1) {
-        t = 1;
-        s = clamp01((b - c) / a);
+      if (paramB < 0) {
+        paramB = 0;
+        paramA = clamp01(-segADotOffset / segALenSq);
+      } else if (paramB > 1) {
+        paramB = 1;
+        paramA = clamp01((segADotSegB - segADotOffset) / segALenSq);
       }
     }
   }
 
-  const pA: Vec2 = { x: a0.x + d1x * s, y: a0.y + d1y * s };
-  const pB: Vec2 = { x: b0.x + d2x * t, y: b0.y + d2y * t };
-  return { pA, pB, distSq: distSq(pA.x, pA.y, pB.x, pB.y) };
+  const pA: Vec2 = { x: a0.x + dirAx * paramA, y: a0.y + dirAy * paramA };
+  const pB: Vec2 = { x: b0.x + dirBx * paramB, y: b0.y + dirBy * paramB };
+  return { pA, pB, distSq: distSq(pA, pB) };
 }
 
-function weightedContactPoint(ax: number, ay: number, rA: number, bx: number, by: number, rB: number): Vec2 {
+function weightedContactPoint(a: Vec2, rA: number, b: Vec2, rB: number): Vec2 {
   const sum = rA + rB;
   if (sum <= EPSILON) {
-    return { x: ax, y: ay };
+    return a;
   }
   const weight = rA / sum;
   return {
-    x: ax + (bx - ax) * weight,
-    y: ay + (by - ay) * weight,
+    x: a.x + (b.x - a.x) * weight,
+    y: a.y + (b.y - a.y) * weight,
   };
 }
 
@@ -121,21 +143,16 @@ export function findTargetManjaSlices(
   rivalKites: readonly RivalKite[],
 ): Array<{ kiteId: number; snapPoint: Vec2 }> {
   const maxDistSq = (PHYSICS.kiteSliceRadius + MANJA_HALF_WIDTH) ** 2;
+  const kiteCenter: Vec2 = { x: rig.kiteX, y: rig.kiteY };
   const slices: Array<{ kiteId: number; snapPoint: Vec2 }> = [];
 
   for (const kite of rivalKites) {
     if (kite.kind !== 'TARGET' || !isRivalKiteCollidable(kite)) {
       continue;
     }
-    const snapPoint = closestPointOnSegment(
-      rig.kiteX,
-      rig.kiteY,
-      kite.headX,
-      kite.headY,
-      kite.anchorX,
-      PHYSICS.rooftopsY,
-    );
-    if (distSq(rig.kiteX, rig.kiteY, snapPoint.x, snapPoint.y) <= maxDistSq) {
+    const [manjaStart, manjaEnd] = getManjaSegment(kite);
+    const snapPoint = closestPointOnSegment(kiteCenter, manjaStart, manjaEnd);
+    if (distSq(kiteCenter, snapPoint) <= maxDistSq) {
       slices.push({ kiteId: kite.id, snapPoint });
     }
   }
@@ -144,22 +161,16 @@ export function findTargetManjaSlices(
 }
 
 function checkThunderCloudCircleHit(
-  rig: RigState,
+  rigCircles: readonly [RigCircle, RigCircle],
   thunderClouds: readonly ThunderCloud[],
 ): Vec2 | null {
-  const rigCircles: ReadonlyArray<{ x: number; y: number; r: number }> = [
-    { x: rig.kiteX, y: rig.kiteY, r: PHYSICS.kiteHitboxRadius },
-    { x: rig.hogX, y: rig.hogY, r: PHYSICS.hogHitboxRadius },
-  ];
-
   for (const cloud of thunderClouds) {
-    const ax = cloud.x - cloud.halfLength;
-    const bx = cloud.x + cloud.halfLength;
+    const [cloudStart, cloudEnd] = getCloudSegment(cloud);
     for (const part of rigCircles) {
-      const closest = closestPointOnSegment(part.x, part.y, ax, cloud.y, bx, cloud.y);
-      const hitRadius = part.r + cloud.radius;
-      if (distSq(part.x, part.y, closest.x, closest.y) <= hitRadius * hitRadius) {
-        return weightedContactPoint(part.x, part.y, part.r, closest.x, closest.y, cloud.radius);
+      const closest = closestPointOnSegment(part.center, cloudStart, cloudEnd);
+      const hitRadius = part.radius + cloud.radius;
+      if (distSq(part.center, closest) <= hitRadius * hitRadius) {
+        return weightedContactPoint(part.center, part.radius, closest, cloud.radius);
       }
     }
   }
@@ -167,49 +178,31 @@ function checkThunderCloudCircleHit(
 }
 
 function checkRivalKiteCircleHit(
-  rig: RigState,
+  rigCircles: readonly [RigCircle, RigCircle],
   collidableKites: readonly RivalKite[],
 ): Vec2 | null {
-  const rigCircles: ReadonlyArray<{ x: number; y: number; r: number }> = [
-    { x: rig.kiteX, y: rig.kiteY, r: PHYSICS.kiteHitboxRadius },
-    { x: rig.hogX, y: rig.hogY, r: PHYSICS.hogHitboxRadius },
-  ];
-
   for (const kite of collidableKites) {
+    const kiteHead: Vec2 = { x: kite.headX, y: kite.headY };
+    const [manjaStart, manjaEnd] = getManjaSegment(kite);
+
     for (const part of rigCircles) {
       // Both Hazard Kite and intact Target Kite bodies are lethal
-      const bodyRadius = part.r + PHYSICS.rivalHitboxRadius;
-      if (distSq(part.x, part.y, kite.headX, kite.headY) <= bodyRadius * bodyRadius) {
+      const bodyRadius = part.radius + PHYSICS.rivalHitboxRadius;
+      if (distSq(part.center, kiteHead) <= bodyRadius * bodyRadius) {
         return weightedContactPoint(
-          part.x,
-          part.y,
-          part.r,
-          kite.headX,
-          kite.headY,
+          part.center,
+          part.radius,
+          kiteHead,
           PHYSICS.rivalHitboxRadius,
         );
       }
 
       // Only Hazard Manja is lethal to Kite / Hog; Target Manja is safe or sliced in Phase A
       if (kite.kind === 'HAZARD') {
-        const closest = closestPointOnSegment(
-          part.x,
-          part.y,
-          kite.headX,
-          kite.headY,
-          kite.anchorX,
-          PHYSICS.rooftopsY,
-        );
-        const manjaRadius = part.r + MANJA_HALF_WIDTH;
-        if (distSq(part.x, part.y, closest.x, closest.y) <= manjaRadius * manjaRadius) {
-          return weightedContactPoint(
-            part.x,
-            part.y,
-            part.r,
-            closest.x,
-            closest.y,
-            MANJA_HALF_WIDTH,
-          );
+        const closest = closestPointOnSegment(part.center, manjaStart, manjaEnd);
+        const manjaRadius = part.radius + MANJA_HALF_WIDTH;
+        if (distSq(part.center, closest) <= manjaRadius * manjaRadius) {
+          return weightedContactPoint(part.center, part.radius, closest, MANJA_HALF_WIDTH);
         }
       }
     }
@@ -234,14 +227,14 @@ function checkSlingSnapHit(
     }
 
     for (const kite of collidableKites) {
-      const closestOnSling = closestPointOnSegment(kite.headX, kite.headY, s0.x, s0.y, s1.x, s1.y);
-      if (distSq(kite.headX, kite.headY, closestOnSling.x, closestOnSling.y) <= bodyHitSq) {
+      const kiteHead: Vec2 = { x: kite.headX, y: kite.headY };
+      const closestOnSling = closestPointOnSegment(kiteHead, s0, s1);
+      if (distSq(kiteHead, closestOnSling) <= bodyHitSq) {
         return closestOnSling;
       }
 
       if (kite.kind === 'HAZARD') {
-        const manjaStart: Vec2 = { x: kite.headX, y: kite.headY };
-        const manjaEnd: Vec2 = { x: kite.anchorX, y: PHYSICS.rooftopsY };
+        const [manjaStart, manjaEnd] = getManjaSegment(kite);
         const res = segmentToSegmentClosestPoints(s0, s1, manjaStart, manjaEnd);
         if (res.distSq <= manjaHitSq) {
           return res.pA;
@@ -250,9 +243,8 @@ function checkSlingSnapHit(
     }
 
     for (const cloud of thunderClouds) {
-      const c0: Vec2 = { x: cloud.x - cloud.halfLength, y: cloud.y };
-      const c1: Vec2 = { x: cloud.x + cloud.halfLength, y: cloud.y };
-      const res = segmentToSegmentClosestPoints(s0, s1, c0, c1);
+      const [cloudStart, cloudEnd] = getCloudSegment(cloud);
+      const res = segmentToSegmentClosestPoints(s0, s1, cloudStart, cloudEnd);
       if (res.distSq <= cloud.radius * cloud.radius) {
         return res.pA;
       }
@@ -279,15 +271,17 @@ export function findLethalCollision(
     return { cause: 'rooftops', point: { x: rig.hogX, y: PHYSICS.rooftopsY } };
   }
 
+  const rigCircles = getRigCircles(rig);
+
   // 2. Thunder Cloud (Player Kite / Pygmy Hog)
-  const cloudPoint = checkThunderCloudCircleHit(rig, thunderClouds);
+  const cloudPoint = checkThunderCloudCircleHit(rigCircles, thunderClouds);
   if (cloudPoint) {
     return { cause: 'thunder_cloud', point: cloudPoint };
   }
 
   // 3. Rival Kite body or Hazard Manja (Player Kite / Pygmy Hog)
   const collidableKites = rivalKites.filter(isRivalKiteCollidable);
-  const kitePoint = checkRivalKiteCircleHit(rig, collidableKites);
+  const kitePoint = checkRivalKiteCircleHit(rigCircles, collidableKites);
   if (kitePoint) {
     return { cause: 'rival_kite', point: kitePoint };
   }

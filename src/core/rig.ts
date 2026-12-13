@@ -1,7 +1,12 @@
 import { PHYSICS, PLAYFIELD } from './constants';
 import type { RigState, RunEvent, SlingMode, Vec2 } from './types';
 
-const SLING_SAMPLE_T = [0.2, 0.35, 0.5, 0.65, 0.8] as const;
+const SLING_SAMPLE_SPAN = 1 - 2 * PHYSICS.slingForgivenessRatio;
+const SLING_SAMPLE_T = Array.from(
+  { length: PHYSICS.slingSegments + 1 },
+  (_, index) =>
+    PHYSICS.slingForgivenessRatio + (SLING_SAMPLE_SPAN * index) / PHYSICS.slingSegments,
+);
 
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -146,7 +151,7 @@ export function stepRig(
   if (r >= PHYSICS.slingLength) {
     const stretch = r - PHYSICS.slingLength;
     const springDamperAcc = -PHYSICS.slingStiffness * stretch - PHYSICS.slingRadialDamping * rVel;
-    // Unilateral cord: pulls inward only, never pushes outward
+    // Unilateral Sling: pulls inward only, never pushes outward
     const tensionAcc = Math.min(0, springDamperAcc);
     rAcc += tensionAcc;
     tension = clamp(-tensionAcc / PHYSICS.tensionNormDivisor, 0, 1);

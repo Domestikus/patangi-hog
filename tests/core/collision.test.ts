@@ -244,31 +244,31 @@ describe('collision matrix and geometry', () => {
       });
       expect(findLethalCollision(angledRig, [nearStartManja], [])).toBeNull();
 
-      // Same Hazard Manja shifted to t ≈ 0.50 (mid-cord) triggers sling_snap
-      const midCordManja = makeKite({
+      // Same Hazard Manja shifted to t ≈ 0.50 (mid-Sling) triggers sling_snap
+      const midSlingManja = makeKite({
         kind: 'HAZARD',
         headX: 200,
         headY: 140,
         anchorX: 200,
       });
-      expect(findLethalCollision(angledRig, [midCordManja], [])?.cause).toBe('sling_snap');
+      expect(findLethalCollision(angledRig, [midSlingManja], [])?.cause).toBe('sling_snap');
     });
 
-    it('snaps Sling on mid-cord Hazard Kite, Hazard Manja, intact Target Kite, and Thunder Cloud, and follows curved slack belly', () => {
-      const rig = makeRigAt(240, 200); // straight vertical: mid-cord at (240, 242)
+    it('snaps Sling on mid-Sling Hazard Kite, Hazard Manja, intact Target Kite, and Thunder Cloud, and follows curved slack belly', () => {
+      const rig = makeRigAt(240, 200); // straight vertical: mid-Sling at (240, 242)
 
-      // Hazard Kite body within 16 px of mid-cord (and > 29 px from Kite/Hog)
-      // At (255, 242): dist to mid-cord = 15 <= 16; dist to Kite (240,200) = hypot(15,42) = 44.6 > 29; dist to Hog = 44.6 > 29
+      // Hazard Kite body within 16 px of mid-Sling (and > 29 px from Kite/Hog)
+      // At (255, 242): dist to mid-Sling = 15 <= 16; dist to Kite (240,200) = hypot(15,42) = 44.6 > 29; dist to Hog = 44.6 > 29
       expect(
         findLethalCollision(rig, [makeKite({ kind: 'HAZARD', headX: 255, headY: 242, anchorX: 255 })], [])?.cause,
       ).toBe('sling_snap');
 
-      // Intact Target Kite body within 16 px of mid-cord
+      // Intact Target Kite body within 16 px of mid-Sling
       expect(
         findLethalCollision(rig, [makeKite({ kind: 'TARGET', headX: 255, headY: 242, anchorX: 255 })], [])?.cause,
       ).toBe('sling_snap');
 
-      // Thunder Cloud within 24 px of mid-cord (at x=263, y=242 -> 23 px from Sling; dist to Kite/Hog = hypot(23,42)=47.9 > 37)
+      // Thunder Cloud within 24 px of mid-Sling (at x=263, y=242 -> 23 px from Sling; dist to Kite/Hog = hypot(23,42)=47.9 > 37)
       expect(findLethalCollision(rig, [], [makeCloud(291, 242)])?.cause).toBe('sling_snap');
 
       // Curved slack belly test: drive Rig into SLACK and place a Hazard Kite below the straight chord
@@ -295,7 +295,7 @@ describe('collision matrix and geometry', () => {
 
     it('keeps Sling safe against Target Manja and Severed Kites', () => {
       const rig = makeRigAt(240, 200);
-      // Target Manja passing diagonally across mid-cord (head far from Kite/Hog)
+      // Target Manja passing diagonally across mid-Sling (head far from Kite/Hog)
       const targetManja = makeKite({ kind: 'TARGET', headX: 280, headY: 180, anchorX: 200 });
       expect(findLethalCollision(rig, [targetManja], [])).toBeNull();
     });

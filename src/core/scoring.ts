@@ -9,7 +9,7 @@ function computeTotalScore(
   return Math.floor(distancePoints) + slicePoints + multiSliceBonusPoints;
 }
 
-function decayComboWindow(
+function decayTimerWindow(
   timer: number,
   count: number,
   dt: number,
@@ -47,8 +47,8 @@ export function createInitialScore(): ScoreState {
  */
 export function advanceScoreTimers(score: ScoreState, scrollSpeed: number, dt: number): ScoreState {
   const distancePoints = score.distancePoints + (scrollSpeed * dt) / SCORING.distanceDivisor;
-  const streak = decayComboWindow(score.streakTimer, score.streakCount, dt);
-  const swoop = decayComboWindow(score.swoopTimer, score.swoopCount, dt);
+  const streak = decayTimerWindow(score.streakTimer, score.streakCount, dt);
+  const swoop = decayTimerWindow(score.swoopTimer, score.swoopCount, dt);
 
   return {
     ...score,
