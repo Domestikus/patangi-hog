@@ -42,6 +42,7 @@ The codebase is split into two strict zones: a **100% pure headless simulation c
 │   │   ├── collision.ts           # Hitbox matrix, dual-radius Slice, 4-segment Bézier Sling checks
 │   │   ├── scoring.ts             # Distance, Slice ("Kai Po Che!") combo, escalation tier math
 │   │   ├── simulation.ts          # Pure stepRun(state, input, dt) -> nextState + emitted RunEvents
+│   │   ├── attract.ts             # Pure deterministic kiosk attract-mode autopilot controller
 │   │   └── index.ts               # Public headless barrel export
 │   ├── render/                    # Pure HTML5 Canvas 2D renderer (reads RunState + RunEvents only)
 │   ├── audio/                     # Procedural Web Audio synthesizer (reacts to RunEvents/tension)
