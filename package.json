@@ -1,0 +1,24 @@
+{
+  "name": "patang-hog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck:core": "tsc -p tsconfig.core.json --noEmit",
+    "typecheck": "tsc --noEmit",
+    "verify": "tsc -p tsconfig.core.json --noEmit && tsc --noEmit && vitest run && vite build"
+  },
+  "dependencies": {
+    "@fontsource/bricolage-grotesque": "^5.2.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vitest": "^3.0.5"
+  }
+}
