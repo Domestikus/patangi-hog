@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
@@ -21,31 +22,130 @@ function collectTsFiles(dir: string): string[] {
   return files;
 }
 
-function stripComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*$/gm, '');
+function parseCoreSource(filePath: string): ts.SourceFile {
+  const source = readFileSync(filePath, 'utf8');
+  return ts.createSourceFile(filePath, source, ts.ScriptTarget.ES2022, true);
 }
 
-function extractImportSpecifiers(source: string): string[] {
-  const cleaned = stripComments(source);
+function collectImportSpecifiers(sourceFile: ts.SourceFile): string[] {
   const specifiers: string[] = [];
-  const staticRe = /(?:^|\s)(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
-  const dynamicRe = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
-  const requireRe = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
-  for (const re of [staticRe, dynamicRe, requireRe]) {
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(cleaned)) !== null) {
-      if (match[1] !== undefined) {
-        specifiers.push(match[1]);
-      }
+  function visit(node: ts.Node): void {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'require' &&
+      node.arguments.length > 0 &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
     }
+    ts.forEachChild(node, visit);
   }
+
+  visit(sourceFile);
   return specifiers;
 }
 
-const FORBIDDEN_GLOBALS = [
+function collectForbiddenReferences(sourceFile: ts.SourceFile): string[] {
+  const violations: string[] = [];
+
+  function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node) && FORBIDDEN_GLOBALS.has(node.text)) {
+      const parent = node.parent;
+      const isPropertyName =
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        (ts.isPropertySignature(parent) && parent.name === node);
+
+      if (!isPropertyName) {
+        violations.push(node.text);
+      }
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'Math' &&
+      node.name.text === 'random'
+    ) {
+      violations.push('Math.random');
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return violations;
+}
+
+function isWellFormedXml(xml: string): boolean {
+  const trimmed = xml.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+
+  const withoutDecl = trimmed.replace(/^<\?xml[^?]*\?>\s*/, '');
+  const stack: string[] = [];
+  const tagRe = /<\/?([A-Za-z_][\w:.-]*)(?:\s+[^<>]*?)?\s*(\/?)>/g;
+  let lastIndex = 0;
+  let rootSeen = false;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRe.exec(withoutDecl)) !== null) {
+    const between = withoutDecl.slice(lastIndex, match.index);
+    if (between.includes('<') || between.includes('>')) {
+      return false;
+    }
+    if (stack.length === 0 && between.trim().length > 0) {
+      return false;
+    }
+
+    const fullTag = match[0];
+    const tagName = match[1];
+    const selfClosing = match[2] === '/';
+    const isClosing = fullTag.startsWith('</');
+
+    if (!tagName) {
+      return false;
+    }
+
+    if (isClosing) {
+      const top = stack.pop();
+      if (top !== tagName) {
+        return false;
+      }
+    } else {
+      if (stack.length === 0) {
+        if (rootSeen) {
+          return false;
+        }
+        rootSeen = true;
+      }
+      if (!selfClosing) {
+        stack.push(tagName);
+      }
+    }
+
+    lastIndex = tagRe.lastIndex;
+  }
+
+  return rootSeen && stack.length === 0 && withoutDecl.slice(lastIndex).trim().length === 0;
+}
+
+const FORBIDDEN_GLOBALS = new Set([
   'window',
   'document',
   'navigator',
@@ -54,7 +154,7 @@ const FORBIDDEN_GLOBALS = [
   'HTMLCanvasElement',
   'CanvasRenderingContext2D',
   'requestAnimationFrame',
-] as const;
+]);
 
 const REQUIRED_IDEA_CONFIGS = [
   'Dev_Server.xml',
@@ -70,8 +170,8 @@ describe('src/core headless architecture boundary', () => {
     expect(coreFiles.length).toBeGreaterThan(0);
 
     for (const filePath of coreFiles) {
-      const source = readFileSync(filePath, 'utf8');
-      const specifiers = extractImportSpecifiers(source);
+      const sourceFile = parseCoreSource(filePath);
+      const specifiers = collectImportSpecifiers(sourceFile);
 
       for (const specifier of specifiers) {
         expect(
@@ -82,7 +182,7 @@ describe('src/core headless architecture boundary', () => {
         const resolvedTarget = resolve(dirname(filePath), specifier);
         const relToCore = relative(CORE_DIR, resolvedTarget);
         expect(
-          relToCore !== '' && !relToCore.startsWith('..'),
+          !relToCore.startsWith('..') && !isAbsolute(relToCore),
           `${relative(REPO_ROOT, filePath)} imports "${specifier}" outside src/core/`,
         ).toBe(true);
       }
@@ -94,18 +194,12 @@ describe('src/core headless architecture boundary', () => {
     expect(coreFiles.length).toBeGreaterThan(0);
 
     for (const filePath of coreFiles) {
-      const cleaned = stripComments(readFileSync(filePath, 'utf8'));
-      for (const globalName of FORBIDDEN_GLOBALS) {
-        const pattern = new RegExp(`\\b${globalName}\\b`);
-        expect(
-          pattern.test(cleaned),
-          `${relative(REPO_ROOT, filePath)} references forbidden global "${globalName}"`,
-        ).toBe(false);
-      }
+      const sourceFile = parseCoreSource(filePath);
+      const violations = collectForbiddenReferences(sourceFile);
       expect(
-        /\bMath\s*\.\s*random\b/.test(cleaned),
-        `${relative(REPO_ROOT, filePath)} references forbidden non-deterministic "Math.random"`,
-      ).toBe(false);
+        violations,
+        `${relative(REPO_ROOT, filePath)} references forbidden globals: ${violations.join(', ')}`,
+      ).toEqual([]);
     }
   });
 
@@ -121,16 +215,17 @@ describe('src/core headless architecture boundary', () => {
     expect(lib).not.toContain('DOM');
     expect(lib).not.toContain('DOM.Iterable');
   });
+});
 
-  it('provides all 5 required WebStorm .idea/runConfigurations/*.xml files', () => {
+describe('WebStorm .idea run configurations', () => {
+  it('provides all 5 required .idea/runConfigurations/*.xml files as valid XML', () => {
     for (const filename of REQUIRED_IDEA_CONFIGS) {
       const configPath = resolve(REPO_ROOT, '.idea/runConfigurations', filename);
       expect(existsSync(configPath), `Missing ${filename}`).toBe(true);
 
-      const content = readFileSync(configPath, 'utf8').trim();
-      expect(content.length, `${filename} must not be empty`).toBeGreaterThan(0);
+      const content = readFileSync(configPath, 'utf8');
+      expect(isWellFormedXml(content), `${filename} is not valid well-formed XML`).toBe(true);
       expect(content).toContain('<component name="ProjectRunConfigurationManager">');
-      expect(content).toContain('</component>');
       expect(content).toContain('<configuration ');
     }
   });
