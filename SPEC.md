@@ -8,19 +8,19 @@ All code identifiers, UI copy, tests, and comments MUST follow canonical vocabul
 
 ## 1. Playfield, Fixed Timestep & Locked Physics Constants (`src/core/constants.ts`)
 
-- **Logical Playfield:** `960 × 540` (`16:9`) coordinate space (`x = 0` left, `y = 0` top).
+- **Logical Playfield:** `720 × 540` (`4:3`) coordinate space (`x = 0` left, `y = 0` top).
 - **Fixed Simulation Step:** `FIXED_DT = 1 / 60` s (`MAX_FRAME_DT = 0.05` s, `MAX_STEPS_PER_FRAME = 3`).
-- **Opening Rig Pose (`t = 0`):** `kiteX = 240`, `kiteY = 225`, `kiteVy = 0`, `theta = degToRad(17.1)`, `thetaVel = 0`, `r = 84`, `rVel = 0`, `tension = 0`, `slingMode = 'TAUT'`, `snapFlash = 0`.
+- **Opening Rig Pose (`t = 0`):** `kiteX = 165`, `kiteY = 225`, `kiteVy = 0`, `theta = degToRad(17.1)`, `thetaVel = 0`, `r = 84`, `rVel = 0`, `tension = 0`, `slingMode = 'TAUT'`, `snapFlash = 0`.
   - When a player launches from `ATTRACT` or `GAME_OVER` into `PLAYING`, the initiating tap is passed as `flapPressed: true` on frame 0 so the Rig climbs immediately into the `1.1` s clear launch runway.
 
 ```ts
 export const PLAYFIELD = {
-  width: 960,
+  width: 720,
   height: 540,
   fixedDt: 1 / 60,
   maxFrameDt: 0.05,
   maxStepsPerFrame: 3,
-  kiteX: 240,
+  kiteX: 165,
   initialKiteY: 225,
   initialThetaDeg: 17.1,
 } as const;
@@ -93,11 +93,16 @@ export type ArchetypeId =
   | 'double-target-swoop'
   | 'hazard-target-weave'
   | 'split-altitude-pair'
+  | 'high-low-gate'
   | 'hazard-staircase'
   | 'rooftop-ambush'
+  | 'target-feint-weave'
+  | 'cloud-dive-swoop'
   | 'target-sandwich'
   | 'triple-slice-cascade'
   | 'twin-rooftop-stagger';
+
+export type ArchetypeFamily = 'SOLO' | 'PAIR_WEAVE' | 'ROOFTOP' | 'MULTI_CHAIN';
 
 export interface Vec2 {
   x: number;
@@ -133,10 +138,13 @@ export interface RivalKite {
   headX: number;
   headY: number;
   baseY: number;          // target aloft Y (used for fixed anchorOffsetX & bobbing center)
-  anchorX: number;        // rooftop anchor X (scrolls left at scrollSpeed)
+  anchorX: number;        // rooftop anchor X (scrolls left at scrollSpeed * driftSpeedFactor)
   anchorOffsetX: number;  // (rooftopsY - baseY) * tan(manjaAngleRad)
-  manjaAngleRad: number;  // [15°, 24°] in radians
+  manjaAngleRad: number;  // [11°, 27°] in radians
   bobPhase: number;       // [0, 2π)
+  bobAmplitude: number;   // [6, 22] px
+  bobFrequency: number;   // [0.42, 0.92] Hz
+  driftSpeedFactor: number; // [0.92, 1.10] (1.0 on rooftop launchers)
   telegraphRemaining: number;
   telegraphDuration: number;
   ascentElapsed: number;
@@ -177,6 +185,8 @@ export interface SpawnerState {
   lastCorridorCenterY: number;
   lastFormationX: number;
   recentArchetypes: [ArchetypeId | null, ArchetypeId | null];
+  lastFamily: ArchetypeFamily | null;
+  flurryRemaining: number;
   nextEntityId: number;
 }
 
@@ -319,65 +329,81 @@ Exact ADR-0003 fixed-timestep (`dt = 1/60` s) equations. Must execute in this ex
 
 | Sky Phase | `runTimeSec` | `scrollSpeed` (linear ramp) | Inter-Formation Gap (s) | Launch Telegraph / Ascent (s) | Independent Thunder Cloud Cadence (s) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `MORNING` | `[0, 15)` | `260 → 295` | `[1.30, 1.65]` | None | None |
-| `AFTERNOON` | `[15, 35)` | `295 → 345` | `[1.10, 1.42]` | `0.68` / `0.52` | `[9.0, 13.0]` |
-| `GOLDEN_SUNSET` | `[35, 60)` | `345 → 400` | `[0.90, 1.20]` | `0.58` / `0.48` | `[6.5, 9.5]` |
-| `NEON_NIGHT` | `[60, 100)` | `400 → 450` | `[0.78, 1.04]` | `0.50` / `0.44` | `[5.2, 8.0]` |
+| `MORNING` | `[0, 15)` | `260 → 295` | `[1.12, 1.44]` | None (`< 8` s) / `0.78` / `0.56` (`>= 8` s) | None |
+| `AFTERNOON` | `[15, 35)` | `295 → 345` | `[0.98, 1.30]` | `0.66` / `0.50` | `[8.5, 12.0]` |
+| `GOLDEN_SUNSET` | `[35, 60)` | `345 → 400` | `[0.84, 1.12]` | `0.58` / `0.46` | `[6.2, 9.0]` |
+| `NEON_NIGHT` | `[60, 100)` | `400 → 450` | `[0.74, 0.98]` | `0.50` / `0.44` | `[5.0, 7.6]` |
 
 - **Endless Overdrive (`runTimeSec >= 100`, inside `NEON_NIGHT`):** `overdrive = 1 - Math.exp(-(runTimeSec - 100) / 90)` smoothly interpolates:
   - `scrollSpeed = 450 + 70 * overdrive` (asymptotic ceiling `520` px/s)
-  - Inter-formation gap from `[0.78, 1.04]` s toward `[0.64, 0.88]` s
+  - Inter-formation gap from `[0.74, 0.98]` s toward `[0.64, 0.88]` s
   - Launch Telegraph / Ascent from `0.50 / 0.44` s toward floor `0.45 / 0.40` s
-  - Thunder Cloud cadence from `[5.2, 8.0]` s toward `[4.2, 6.4]` s
+  - Thunder Cloud cadence from `[5.0, 7.6]` s toward `[4.2, 6.4]` s
 
-### 5.3 Rival Kite Kinematics & Four Hard Passability Invariants
+### 5.3 Rival Kite Kinematics, Kinetic Personality & Four Hard Passability Invariants
 
-- **Aloft Bob:** `headY = baseY + Math.sin(2 * Math.PI * 0.55 * runTimeSec + bobPhase) * 12`, `anchorX -= scrollSpeed * dt`, `headX = anchorX + anchorOffsetX` where `anchorOffsetX = (rooftopsY - baseY) * Math.tan(manjaAngleRad)` and `manjaAngleRad ∈ [degToRad(15), degToRad(24)]`.
+- **Spawn Anchors:** `SPAWN_X = PLAYFIELD.width + 24` (`744`), `CLOUD_SPAWN_X = PLAYFIELD.width + 52` (`772`).
+- **Aloft Bob & Kinetic Personality:** `headY = baseY + Math.sin(2 * Math.PI * kite.bobFrequency * runTimeSec + bobPhase) * kite.bobAmplitude`, `anchorX -= scrollSpeed * kite.driftSpeedFactor * dt`, `headX = anchorX + anchorOffsetX` where `anchorOffsetX = (rooftopsY - baseY) * Math.tan(manjaAngleRad)`. Per-kite kinetic parameters are sampled deterministically: `bobAmplitude ∈ [6, 22]` px, `bobFrequency ∈ [0.42, 0.92]` Hz, `manjaAngleRad ∈ [degToRad(11), degToRad(27)]`, and per-formation `driftSpeedFactor ∈ [0.92, 1.10]` (`1.0` for any formation containing a rooftop launcher).
+- **Hard Zero-Overtake Clamp:** Before committing a formation with `driftSpeedFactor > 1`, inspect all active non-`SEVERED` `rivalKites` with `headX > 0`. If the new formation's entry kite (`entryX`) would close within `< 120` px of an active kite `k` (`k.headX < entryX`) before `k` reaches `x = 0` (`timeToZero = k.headX / (scrollSpeed * k.driftSpeedFactor)`), clamp `driftSpeedFactor = Math.min(driftSpeedFactor, k.driftSpeedFactor + Math.max(0, (entryX - k.headX - 120)) / Math.max(1, scrollSpeed * timeToZero))`, floored at `0.92`.
 - **Rooftop Launch (`TELEGRAPH` → `ASCENDING` → `ALOFT`):**
-  - Lone launchers spawn at `anchorX = PLAYFIELD.width` (`960`), `headX = anchorX`, `headY = rooftopsY`, emitting `LAUNCH_TELEGRAPH`. Staggered launchers spawn at `anchorX = PLAYFIELD.width + blueprint.offsetX` with `telegraphRemaining = telegraphDuration + blueprint.offsetX / Math.max(1, scrollSpeed)` (and render parapet markers once `anchorX <= PLAYFIELD.width + 12`).
+  - Gentle late-Morning rooftop launch unlocks for `runTimeSec >= 8` s (`telegraphDuration: 0.78`, `ascentDuration: 0.56`, lone launcher `60% TARGET / 40% HAZARD`).
+  - Lone launchers spawn at `anchorX = PLAYFIELD.width` (`720`), `headX = anchorX`, `headY = rooftopsY`, emitting `LAUNCH_TELEGRAPH`. Staggered launchers spawn at `anchorX = PLAYFIELD.width + blueprint.offsetX` with `telegraphRemaining = telegraphDuration + blueprint.offsetX / Math.max(1, scrollSpeed)` (and render parapet markers once `anchorX <= PLAYFIELD.width + 12`). Rooftop launchers use `driftSpeedFactor = 1.0`.
   - During `TELEGRAPH`: `anchorX -= scrollSpeed * dt`, `headX = anchorX`, `headY = rooftopsY`, `telegraphRemaining -= dt`. When `<= 0`, transition to `ASCENDING`.
-  - During `ASCENDING`: `anchorX -= scrollSpeed * dt`, `ascentElapsed += dt`, `p = clamp(ascentElapsed / ascentDuration, 0, 1)`, `eased = 1 - Math.pow(1 - p, 3)`, `headY = rooftopsY + (baseY - rooftopsY) * eased`, `headX = anchorX + (rooftopsY - headY) * Math.tan(manjaAngleRad)`. When `p >= 1`, transition to `ALOFT` with `bobPhase = -2 * Math.PI * 0.55 * runTimeSec` (continuous zero-jump entry into sinusoidal bob).
+  - During `ASCENDING`: `anchorX -= scrollSpeed * dt`, `ascentElapsed += dt`, `p = clamp(ascentElapsed / ascentDuration, 0, 1)`, `eased = 1 - Math.pow(1 - p, 3)`, `headY = rooftopsY + (baseY - rooftopsY) * eased`, `headX = anchorX + (rooftopsY - headY) * Math.tan(manjaAngleRad)`. When `p >= 1`, transition to `ALOFT` with `bobPhase = -2 * Math.PI * kite.bobFrequency * runTimeSec` (continuous zero-jump entry into sinusoidal bob).
 - **Severed Kite:** On Slice, set `lifecycle = 'SEVERED'`, `severedTime = 0`, `severedRotation = 0`, `severedVx = 55`, `severedVy = -95`, `snapPoint = closestPointOnManja`. Each step: `severedTime += dt`, `headX += severedVx * dt`, `headY += severedVy * dt`, `severedRotation += Math.PI * dt` (`+180°/s`), `anchorX -= scrollSpeed * dt`. Cull when `headY < -120 || headX > PLAYFIELD.width + 160 || severedTime > 2.5`.
-- **Four Hard Passability Invariants (enforced prior to emission):**
-  1. **Over-Hazard clearance:** Hazard Kite `baseY ∈ [210, 370]`.
-  2. **Under-Target Slice corridor:** Target Kite `baseY ∈ [120, 275]`.
-  3. **Consecutive vertical transition cap:** Between consecutive formations separated by `dt = Math.max(0.25, (spawnX - lastFormationX) / scrollSpeed)`, clamp the new formation's safe corridor center delta to `<= 0.70 * (200 * dt)` upward and `<= 0.70 * Math.min(0.5 * PHYSICS.gravity * dt * dt, PHYSICS.maxFallSpeed * dt)` downward (shifting `baseY` while remaining inside Invariants #1 and #2).
-  4. **Thunder Cloud non-trap rule:** Within `±140` px horizontally of any active Thunder Cloud center `x`, overlapping Hazard Kites enforce `baseY >= 305` and overlapping Target Kites enforce `baseY ∈ [175, 260]`. Conversely, when `nextCloudTimer <= 0`, if spawning a Thunder Cloud at `x = 1012` would violate this against any active Rival Kite within `±140` px, defer `nextCloudTimer = 0.35` s and re-check.
+- **Four Hard Passability Invariants (enforced prior to emission with dynamic `bobAmplitude` padding):**
+  Let `extraBob = Math.max(0, bobAmplitude - 12)`.
+  1. **Over-Hazard clearance:** Hazard Kite `baseY ∈ [210 + extraBob, 370 - extraBob]`.
+  2. **Under-Target Slice corridor:** Target Kite `baseY ∈ [120 + extraBob, 275 - extraBob]`.
+  3. **Consecutive vertical transition cap:** Between consecutive formations separated by `dt = Math.max(0.25, (spawnX - lastFormationX) / scrollSpeed)`, clamp the new formation's safe corridor center delta to `<= 0.70 * (200 * dt)` upward and `<= 0.70 * Math.min(0.5 * PHYSICS.gravity * dt * dt, PHYSICS.maxFallSpeed * dt)` downward (shifting `baseY` while remaining inside padded Invariants #1 and #2).
+  4. **Thunder Cloud non-trap rule:** Within `±140` px horizontally of any active Thunder Cloud center `x`, overlapping Hazard Kites enforce `baseY ∈ [305 + extraBob, 370 - extraBob]` (`baseY >= 305 + extraBob`) and overlapping Target Kites enforce `baseY ∈ [175 + extraBob, 260 - extraBob]`. Conversely, when `nextCloudTimer <= 0`, if spawning a Thunder Cloud at `x = CLOUD_SPAWN_X` (`772`) would violate this against any active Rival Kite within `±140` px, defer `nextCloudTimer = 0.35` s and re-check.
 
-### 5.4 Opening Beat, 10 Parametric Archetypes & Anti-Repetition
+### 5.4 Opening Beat, 13 Parametric Archetypes, Anti-Repetition & Flurry-Breather Pacing
 
 - **Seeded Opening Beat:** On the first tick when `openingDelaySec === null`, roll `openingDelaySec ∈ [0.85, 1.25]` s from `rngState`. At `runTimeSec >= openingDelaySec`, spawn from a 4-option equal-weight (25% each) fair opening pool (zero Thunder Clouds / rooftop launches, all Passability Invariants enforced) and schedule `nextFormationTimer = formationSpanSec + randomRange(1.25, 1.55)`:
   1. Solo `Target Kite` (`baseY ∈ [150, 235]`)
   2. Gentle `double-target-swoop` (ascending or descending pair)
   3. Low `Hazard Kite` (`[295, 355]`) → high `Target Kite` (`[145, 215]`)
   4. High `Target Kite` (`[145, 215]`) → low `Hazard Kite` (`[295, 355]`)
-- **10 Parametric Archetypes:**
+- **Archetype Families (`ArchetypeFamily`):**
+  - `'SOLO'`: `single-hazard`, `single-target`
+  - `'PAIR_WEAVE'`: `double-target-swoop`, `hazard-target-weave`, `split-altitude-pair`, `high-low-gate`, `hazard-staircase`, `cloud-dive-swoop`
+  - `'ROOFTOP'`: `rooftop-ambush`, `twin-rooftop-stagger`
+  - `'MULTI_CHAIN'`: `target-feint-weave`, `target-sandwich`, `triple-slice-cascade`
+- **13 Parametric Archetypes:**
   1. `single-hazard`: 1 Hazard Kite (`baseY ∈ [210, 370]`).
   2. `single-target`: 1 Target Kite (`baseY ∈ [120, 275]`).
   3. `double-target-swoop`: 2 Target Kites spaced `scrollSpeed * [0.30, 0.45]`, ascending / level / descending pair (`baseY ∈ [130, 250]`).
   4. `hazard-target-weave`: Low Hazard (`baseY ∈ [285, 355]`) + high Target (`baseY ∈ [130, 220]`) spaced `scrollSpeed * [0.68, 0.82]`, 50/50 order (`Hazard → Target` or `Target → Hazard`).
   5. `split-altitude-pair` (`MORNING+`): Staggered high Target (`[125, 185]`) + low Hazard (`[295, 365]`), spaced `scrollSpeed * [0.22, 0.34]`, 50/50 order (safe climb over Hazard vs. greedy dive under Target).
-  6. `hazard-staircase`: 2 Hazard Kites spaced `scrollSpeed * [0.72, 0.86]`, stepping `Δy ∈ [-80, -55]` or `[+55, +95]`, clamped to `[210, 370]`.
-  7. `rooftop-ambush`: Rooftop launcher (`baseY ∈ [230, 330]`). Afternoon: lone launcher (60% Hazard / 40% Target). Golden Sunset & Neon Night: 50% lone launcher (60% Hazard / 40% Target) or 50% paired aloft Target (`baseY ∈ [145, 220]`) + delayed launching Hazard behind it (`baseY ∈ [250, 330]`).
-  8. `target-sandwich`: Hazard (`[265, 330]`) → Target (`[195, 250]`) → Hazard (`[265, 330]`), asymmetric legs spaced `scrollSpeed * [0.64, 0.80]` each.
-  9. `triple-slice-cascade`: 3 Target Kites spaced `[120, 135]` px apart, randomly picking descending (`+35..50` px steps), ascending (`-35..-50` px steps), or shallow V-arch (`+35..48`, then `-35..-48`), all clamped to `[120, 275]`.
-  10. `twin-rooftop-stagger` (`GOLDEN_SUNSET` / `NEON_NIGHT`): 2 staggered rooftop launchers spaced `scrollSpeed * [0.55, 0.70]` apart (1 Hazard `[230, 325]` + 1 Target `[180, 260]` in random order).
+  6. `high-low-gate` (`MORNING+`): High Target (`[120, 155]`) + low Hazard (`[325, 370]`) staggered `scrollSpeed * [0.10, 0.18]` in 50/50 order (tight slalom gate; guaranteed `>= 150` px vertical corridor between bodies).
+  7. `hazard-staircase`: 2 Hazard Kites spaced `scrollSpeed * [0.72, 0.86]`, stepping `Δy ∈ [-80, -55]` or `[+55, +95]`, clamped to `[210, 370]`.
+  8. `rooftop-ambush`: Rooftop launcher (`baseY ∈ [230, 330]`). Late Morning (`runTimeSec >= 8` s): lone launcher (`60% Target / 40% Hazard`). Afternoon: lone launcher (`60% Hazard / 40% Target`). Golden Sunset & Neon Night: 50% lone launcher (`60% Hazard / 40% Target`) or 50% paired aloft Target (`baseY ∈ [145, 220]`) + delayed launching Hazard behind it (`baseY ∈ [250, 330]`).
+  9. `target-feint-weave` (`AFTERNOON+`): Target (`[135, 205]`) → Low Hazard (`[295, 355]`) → Target (`[135, 210]`), legs spaced `scrollSpeed * [0.58, 0.72]` each.
+  10. `cloud-dive-swoop` (`AFTERNOON+`): Descending 2× Target swoop (`baseY1 ∈ [175, 205]`, `baseY2 = clamp(baseY1 + [32, 48], 205, 255)`, spacing `scrollSpeed * [0.32, 0.44]`) safe even beneath Thunder Clouds.
+  11. `target-sandwich`: Hazard (`[265, 330]`) → Target (`[195, 250]`) → Hazard (`[265, 330]`), asymmetric legs spaced `scrollSpeed * [0.64, 0.80]` each.
+  12. `triple-slice-cascade`: 3 Target Kites spaced `[120, 135]` px apart, randomly picking descending (`+35..50` px steps), ascending (`-35..-50` px steps), or shallow V-arch (`+35..48`, then `-35..-48`), all clamped to `[120, 275]`.
+  13. `twin-rooftop-stagger` (`GOLDEN_SUNSET` / `NEON_NIGHT`): 2 staggered rooftop launchers spaced `scrollSpeed * [0.55, 0.70]` apart (1 Hazard `[230, 325]` + 1 Target `[180, 260]` in random order).
 - **Per-Phase Archetype Weights (sum = 100):**
 
 | Archetype | `MORNING` | `AFTERNOON` | `GOLDEN_SUNSET` | `NEON_NIGHT` |
 | :--- | :---: | :---: | :---: | :---: |
-| `single-hazard` | 20 | 14 | 9 | 7 |
-| `single-target` | 20 | 14 | 7 | 5 |
-| `double-target-swoop` | 16 | 14 | 11 | 9 |
-| `hazard-target-weave` | 18 | 16 | 13 | 12 |
-| `split-altitude-pair` | 16 | 14 | 12 | 11 |
-| `hazard-staircase` | 10 | 14 | 14 | 15 |
-| `rooftop-ambush` | 0 | 14 | 10 | 11 |
-| `target-sandwich` | 0 | 0 | 12 | 14 |
-| `triple-slice-cascade` | 0 | 0 | 6 | 8 |
-| `twin-rooftop-stagger` | 0 | 0 | 6 | 8 |
+| `single-hazard` | 10 | 8 | 5 | 4 |
+| `single-target` | 10 | 8 | 5 | 4 |
+| `double-target-swoop` | 16 | 10 | 8 | 7 |
+| `hazard-target-weave` | 18 | 12 | 9 | 9 |
+| `split-altitude-pair` | 16 | 11 | 9 | 9 |
+| `high-low-gate` | 14 | 11 | 9 | 9 |
+| `hazard-staircase` | 10 | 10 | 9 | 10 |
+| `rooftop-ambush` | 6 *(0 if `t < 8` s)* | 10 | 9 | 9 |
+| `target-feint-weave` | 0 | 10 | 9 | 10 |
+| `cloud-dive-swoop` | 0 | 10 | 8 | 8 |
+| `target-sandwich` | 0 | 0 | 8 | 9 |
+| `triple-slice-cascade` | 0 | 0 | 6 | 6 |
+| `twin-rooftop-stagger` | 0 | 0 | 6 | 6 |
 
-- **2-Step Anti-Repetition Cooldown:** `recentArchetypes[0]` (immediately previous) receives `0×` weight; `recentArchetypes[1]` receives `0.35×` weight.
+- **2-Step Anti-Repetition Cooldown & Family Penalty:** `recentArchetypes[0]` (immediately previous) receives `0×` weight; `recentArchetypes[1]` receives `0.35×` weight; `ARCHETYPE_FAMILY[id] === lastFamily` receives `0.45×` weight.
+- **Flurry-Breather Pacing:** When `flurryRemaining > 0`, multiply sampled inter-formation gap by `0.78` and decrement `flurryRemaining`; when `flurryRemaining === 0`, roll `25%` chance to start a 2-formation flurry (`flurryRemaining = 1`, next gap `0.78×`) or `25%` chance for a breather (`1.25×` gap), else `1.0×`.
 
 ### 5.5 Scoring, Slice Streak & Multi-Slice (`src/core/scoring.ts`)
 
@@ -394,12 +420,12 @@ Exact ADR-0003 fixed-timestep (`dt = 1/60` s) equations. Must execute in this ex
 - **Constants:** `ATTRACT_SEEDS = [101, 202, 303, 404, 505] as const`, `ATTRACT_TAP_COOLDOWN = 0.14` s, `ATTRACT_MAX_DURATION = 45` s, `ATTRACT_FADE_DURATION = 0.30` s.
 - **Policy:**
   1. If `cooldownRemaining > 0 || state.isGameOver`, return `false`.
-  2. Scan non-`'SEVERED'` Rival Kites with `headX ∈ [kiteX - 30, kiteX + 340]` (ignoring `'TELEGRAPH'` kites); pick the one with minimum `headX`.
+  2. Scan non-`'SEVERED'` Rival Kites with `headX ∈ [kiteX - 30, kiteX + 310]` (ignoring `'TELEGRAPH'` kites); pick the one with minimum `headX`.
   3. Set `desiredY`:
      - Closest is `HAZARD`: `clamp(headY - 82, PHYSICS.windCeilingY + 28, 220)`
      - Closest is `TARGET`: `clamp(headY + 58, 175, PHYSICS.rooftopsY - 120)`
      - None in window: `235`
-  4. If any `ThunderCloud` has `x ∈ [kiteX - 40, kiteX + 240]`, enforce `desiredY = Math.max(desiredY, 155)`.
+  4. If any `ThunderCloud` has `x ∈ [kiteX - 40, kiteX + 220]`, enforce `desiredY = Math.max(desiredY, 155)`.
   5. Return `(kiteY > desiredY + 14 && kiteVy > -40) || (hogY > PHYSICS.rooftopsY - 58 && kiteVy > 0)`.
 
 ---
@@ -411,9 +437,10 @@ Exact ADR-0003 fixed-timestep (`dt = 1/60` s) equations. Must execute in this ex
 - **100% Procedural Canvas 2D:** Zero external sprites/PNGs/SVGs. Cache static parallax Rooftop strips and one startup-generated `128 × 128` monochrome paper-grain tile (`3.5%` opacity) in offscreen `<canvas>` instances.
 - **Hard ban on `ctx.shadowBlur`:** Zero `shadowBlur` calls anywhere in `src/render/`. Use `#181425` ink outlines (`2–2.5` px; `#FFFFFF` `25%` rim highlight during `NEON_NIGHT`) and crisp 2-tone cel shading.
 - **Typography:** Offline `@fontsource/bricolage-grotesque` (`700` & `800`). Floating callouts use `3` px `#181425` stroke + solid `+2, +2` px drop-offset.
-- **Viewport, DPR & Particle Cap (`src/render/viewport.ts`):**
-  - **Landscape (`aspect >= 1`):** `960 × 540` fitted stage inside `#0B1026` surround (`ViewportLayout.mode = 'landscape'`, `topBleedWorld = 0`, `bottomBleedWorld = 0`).
-  - **Portrait (`aspect < 1`):** Full-bleed `100% × 100dvh` (`viewport-fit=cover`) canvas preserving the uncropped `960` px horizontal flight lane (`scale = vw / 960`), with `~35%` extra vertical space as upper sky bleed (`topBleedWorld > 0`) and `~65%` as extended lower Rooftops façade bleed (`bottomBleedWorld > topBleedWorld`) acting as an unobstructed thumb tap zone.
+- **Viewport, DPR & Particle Cap (`src/render/viewport.ts`, ADR-0005):**
+  - **Universal `4:3` (`720 × 540`) Full-Bleed Canvas (`viewport-fit=cover`, `100% × 100dvh`):** `ViewportLayout` computes `scale = Math.min(canvasCssW / 720, canvasCssH / 540)`, `playCssW = 720 * scale`, `playCssH = 540 * scale`, `extraW = Math.max(0, canvasCssW - playCssW)`, `extraH = Math.max(0, canvasCssH - playCssH)`, and `mode: 'wide' | 'exact' | 'tall'` (`extraW > 1 ? 'wide' : extraH > 1 ? 'tall' : 'exact'`).
+  - `offsetX = Math.round(extraW * 0.5)`, `offsetY = extraH > 1 ? Math.round(extraH * 0.30) : 0`, exposing `leftBleedWorld`, `rightBleedWorld`, `topBleedWorld`, `bottomBleedWorld`, `sideWingCssPx`, `topBleedCssPx`, and `bottomBleedCssPx`.
+  - Every screen aspect ratio renders seamless procedural sky and Rooftops across `[leftX, rightX] × [topY, bottomY]` with zero black letterbox/pillarbox bars (`celestialX = 560`).
   - `dpr = Math.min(window.devicePixelRatio || 1, 2)`; pooled particles hard-capped at `80`.
 - **Juice Timings:** Slice = zero hit-stop pause + golden spark burst + `2` px micro screen-nudge (`70` ms) + `"KAI PO CHE!"` / `"<N>× MULTI-SLICE!"` callout. Game Over = `120` ms freeze-frame + `6` px decaying shake (`250` ms).
 
@@ -429,17 +456,20 @@ Exact ADR-0003 fixed-timestep (`dt = 1/60` s) equations. Must execute in this ex
 
 ### 7.3 Strict 11-Layer Painter's Order (Back → Front)
 
-1. Sky Phase gradient + celestial body/stars/clouds + cached `3.5%` paper-grain tile (seamlessly spanning `[topY, bottomY]`, including portrait upper/lower bleed).
-2. Far Rooftops (`0.18×` scroll) + tiny ambient background festival kites.
-3. Mid Rooftops (`0.45×` scroll: overhead water tanks on stilts, *mumty* stairwell huts, parapet cutouts, clotheslines, fluttering triangular pennants, lantern windows in `NEON_NIGHT`).
-4. Wind Ceiling streaks (`y = 0..36`, brightening near `kiteX` when `kiteY <= windCeilingY + 8`).
-5. Severed Kites (`0.62` alpha, `+180°/s` tumble, `28` px whipping upper string) & dissolving lower snapped Manjas (`0.45` s fade).
-6. Active Rival Manjas (Hazard: barbed/dashed `#FF3355` with dark backing & angled teeth every `14` px; Target: solid `#FFE047` with dark outer casing & upward `#FFFFFF` shimmer beads) + parapet Launch Telegraphs (pulsing chevron + `36` px dashed trace + `10` px peeking kite nose, drawn once `anchorX <= PLAYFIELD.width + 12`).
-7. Active Rival Kites (authentic curved *kaman* bow + *tadda* spine + notched *ponch* tail; Hazard: spiky/notched `#E62E4D`/`#9E1432` with X-spar; Target: double-tassel `#FFD22E`/`#FFF4B8`) & Thunder Clouds (`104 × 48` bold-outlined `#2E344B`/`#1C2033` + `~1.1` s jagged electric-amber arc + `12%` diagonal rain streaks).
-8. Player Rig: curved quadratic Bézier **Sling** (`#F3F4F6` SLACK → `#DDF7FF` TAUT → `#FFD166` pulsing `±1.5` px vibration HIGH TENSION + `#FFFFFF` `snapFlash`) → **Pygmy Hog** (`#5E3A2E`/`#825544`/`#F2A4A8`, sky-blue `#1DA1F2` harness, `#E5B85B`/`#9BE7FF` aviator goggles, 5 telemetry expressions: cruise / wind-rush / focused tuck / panicked sweat-drop / dizzy X-eyes) → **Player Kite** (pitched to `atan2(kiteVy, scrollSpeed)`, `#1DA1F2`/`#F9FAFB`, `#D8F8FF` luminous leading cutting edge, twin `#38BDF8`/`#F9FAFB` ribbon tails).
-9. Foreground lethal **Rooftops** parapet (`1.0×` scroll, exact lethal edge at `y = 480`, extending building façades/columns/windows seamlessly down to `bottomY` in portrait bleed).
-10. Pooled particle FX (`<= 80`) + floating `"KAI PO CHE!"` / `"<N>× MULTI-SLICE!"` callouts.
-11. Minimal In-Run HUD during `PLAYING` (top-left Score + `BEST <n>`; top-center `1×–5×` Slice Streak pill with depleting `6.0` s bar + `2.0` s Sky Phase banner; top-right conditional `HITBOX (H)` badge — drawn in `960 × 540` space in `landscape`, and at crisp CSS-pixel viewport scale inside the upper sky bleed below `safeTopPx` in `portrait`) + toggleable `H`-key **Hitbox Debug Overlay** (dual-radius Kite `13`/`21`, 4-segment Bézier Sling, Hog `13`, Rival Kite `16`, Manja, Thunder Cloud capsule). In `portrait` mode, DOM overlays (`ATTRACT`, `INITIALS_ENTRY`, `GAME_OVER`) switch to unscaled vertical responsive layouts with `>= 44` px touch targets.
+1. Sky Phase gradient + celestial body (`celestialX = 560`) / stars / distant clouds + cached `3.5%` paper-grain tile (seamlessly spanning `[leftX, rightX] × [topY, bottomY]`, with `±12` px overscan for screen shake).
+2. Far Rooftops (`0.18×` scroll) + tiny ambient background festival kites, tiled seamlessly across `[leftX, rightX]`.
+3. Mid Rooftops (`0.45×` scroll: overhead water tanks on stilts, *mumty* stairwell huts, parapet cutouts, clotheslines, fluttering triangular pennants, lantern windows in `NEON_NIGHT`), tiled seamlessly across `[leftX, rightX]`.
+4. *(Clipped horizontally to `[0, 720]` active playfield)* Wind Ceiling streaks (`y = 0..36`, brightening near `kiteX` when `kiteY <= windCeilingY + 8`).
+5. *(Clipped to `[0, 720]`)* Severed Kites (`0.62` alpha, `+180°/s` tumble, `28` px whipping upper string) & dissolving lower snapped Manjas (`0.45` s fade).
+6. *(Clipped to `[0, 720]`)* Active Rival Manjas (Hazard: barbed/dashed `#FF3355` with dark backing & angled teeth every `14` px; Target: solid `#FFE047` with dark outer casing & upward `#FFFFFF` shimmer beads) + parapet Launch Telegraphs (pulsing chevron + `36` px dashed trace + `10` px peeking kite nose, drawn once `anchorX <= PLAYFIELD.width + 12`).
+7. *(Clipped to `[0, 720]`)* Active Rival Kites (authentic curved *kaman* bow + *tadda* spine + notched *ponch* tail; Hazard: spiky/notched `#E62E4D`/`#9E1432` with X-spar; Target: double-tassel `#FFD22E`/`#FFF4B8`) & Thunder Clouds (`104 × 48` bold-outlined `#2E344B`/`#1C2033` + `~1.1` s jagged electric-amber arc + `12%` diagonal rain streaks).
+8. *(Clipped to `[0, 720]`)* Player Rig: curved quadratic Bézier **Sling** (`#F3F4F6` SLACK → `#DDF7FF` TAUT → `#FFD166` pulsing `±1.5` px vibration HIGH TENSION + `#FFFFFF` `snapFlash`) → **Pygmy Hog** (`#5E3A2E`/`#825544`/`#F2A4A8`, sky-blue `#1DA1F2` harness, `#E5B85B`/`#9BE7FF` aviator goggles, 5 telemetry expressions: cruise / wind-rush / focused tuck / panicked sweat-drop / dizzy X-eyes) → **Player Kite** (pitched to `atan2(kiteVy, scrollSpeed)`, `#1DA1F2`/`#F9FAFB`, `#D8F8FF` luminous leading cutting edge, twin `#38BDF8`/`#F9FAFB` ribbon tails).
+9. Foreground lethal **Rooftops** parapet (`1.0×` scroll, exact lethal edge at `y = 480`, extending masonry wall, coping cap, mortar joints, and building façades/columns/windows seamlessly across `[leftX, rightX]` and down to `bottomY`). On wide viewports (`leftBleedWorld > 0.5 || rightBleedWorld > 0.5`), draw subtle `rgba(11, 16, 38, 0.18)` wing tint over `[leftX, 0]` and `[720, rightX]` plus crisp `2` px `#181425` vertical bamboo-ink framing rails at `x = 0` and `x = 720` (with a `1` px `rgba(216, 248, 255, 0.22)` inner highlight during `NEON_NIGHT`).
+10. *(Clipped to `[0, 720]`)* Pooled particle FX (`<= 80`) + floating `"KAI PO CHE!"` / `"<N>× MULTI-SLICE!"` callouts.
+11. **Overlap-Proof Minimal In-Run HUD & DOM Overlays:**
+    - Layer 11 Canvas HUD renders in crisp CSS-pixel viewport space scaled by `dpr`, anchored inside `[layout.offsetX, layout.offsetX + layout.playCssW]`. `Score` + `BEST` sit at `(playLeft + 14, hudTop)`; `STREAK` pill and `Sky Phase` banner use height-aware row placement (dedicated upper-bleed rows when `mode === 'tall' && topBleedCssPx - safeTopPx >= 96`, otherwise compact row 1 pill between `Score` and `Mute` + banner below Wind Ceiling); `HITBOX (H)` badge sits cleanly below `Mute` so elements never collide.
+    - Toggleable `H`-key **Hitbox Debug Overlay** (clipped to `[0, 720]`: dual-radius Kite `13`/`21`, 4-segment Bézier Sling, Hog `13`, Rival Kite `16`, Manja, Thunder Cloud capsule).
+    - Unscaled full-viewport `.kiosk-overlays` (`100% × 100%`, `>= 44` px touch targets) enforce `.kiosk-screen[hidden] { display: none !important; }` and scope every `.kiosk-screen[data-screen='...']` layout rule with `:not([hidden])`. CSS layout variables (`--play-left`, `--play-top`, `--play-width`, `--play-height`, `--side-wing`, `--top-bleed`, `--bottom-bleed`) plus `data-layout`, `data-wing-dock`, and `data-bottom-tier` (`spacious` / `compact` / `tight`) drive non-overlapping `ATTRACT`, `INITIALS_ENTRY`, and `GAME_OVER` placement across wide, exact, square, and tall viewports.
 
 ---
 
