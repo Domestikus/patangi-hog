@@ -58,11 +58,11 @@ describe('stepRun simulation loop', () => {
     expect(eventsA).toEqual(eventsB);
   });
 
-  it('emits SKY_PHASE_CHANGE exactly once when crossing 20 s, 45 s, and 70 s thresholds', () => {
+  it('emits SKY_PHASE_CHANGE exactly once when crossing 15 s, 35 s, and 60 s thresholds', () => {
     const thresholds = [
-      { startTime: 19.95, expectedPhase: 'AFTERNOON' },
-      { startTime: 44.95, expectedPhase: 'GOLDEN_SUNSET' },
-      { startTime: 69.95, expectedPhase: 'NEON_NIGHT' },
+      { startTime: 14.95, expectedPhase: 'AFTERNOON' },
+      { startTime: 34.95, expectedPhase: 'GOLDEN_SUNSET' },
+      { startTime: 59.95, expectedPhase: 'NEON_NIGHT' },
     ] as const;
 
     for (const { startTime, expectedPhase } of thresholds) {

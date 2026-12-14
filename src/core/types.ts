@@ -14,10 +14,12 @@ export type ArchetypeId =
   | 'single-target'
   | 'double-target-swoop'
   | 'hazard-target-weave'
+  | 'split-altitude-pair'
   | 'hazard-staircase'
   | 'rooftop-ambush'
   | 'target-sandwich'
-  | 'triple-slice-cascade';
+  | 'triple-slice-cascade'
+  | 'twin-rooftop-stagger';
 
 export interface Vec2 {
   x: number;
@@ -91,6 +93,7 @@ export interface ScoreState {
 
 export interface SpawnerState {
   openingSpawned: boolean;
+  openingDelaySec: number | null;
   nextFormationTimer: number;
   nextCloudTimer: number;
   lastCorridorCenterY: number;

@@ -778,6 +778,9 @@ function drawLaunchTelegraph(
   kite: RivalKite,
   visualTimeSec: number,
 ): void {
+  if (kite.anchorX > PLAYFIELD.width + 12) {
+    return;
+  }
   const pulse = 0.55 + 0.45 * Math.sin(visualTimeSec * 16);
   const accent = kite.kind === 'HAZARD' ? '#FF3355' : '#FFD22E';
   const bodyColor = kite.kind === 'HAZARD' ? '#E62E4D' : '#FFD22E';

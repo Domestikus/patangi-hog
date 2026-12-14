@@ -263,10 +263,41 @@ describe('createAudioEngine', () => {
     );
     expect(windGain).toBeDefined();
 
-    // During active play with max scrollSpeed and max dive, wind gain stays <= 0.075
+    // During active play with max scrollSpeed (520 px/s overdrive ceiling) and max dive, wind gain stays <= 0.075
     engine.syncRun(
       makeState({
         scrollSpeed: 430,
+        rig: { ...makeState().rig, kiteVy: 0 },
+      }),
+      [],
+      true,
+    );
+    const gainAt430 = mock.gains
+      .flatMap((g) => g.gain.calls)
+      .filter((c) => c.method === 'setTargetAtTime' && c.value > 0)
+      .at(-1)?.value;
+
+    engine.syncRun(
+      makeState({
+        scrollSpeed: 520,
+        rig: { ...makeState().rig, kiteVy: 0 },
+      }),
+      [],
+      true,
+    );
+    const gainAt520 = mock.gains
+      .flatMap((g) => g.gain.calls)
+      .filter((c) => c.method === 'setTargetAtTime' && c.value > 0)
+      .at(-1)?.value;
+
+    expect(gainAt430).toBeDefined();
+    expect(gainAt520).toBeDefined();
+    expect(gainAt520!).toBeGreaterThan(gainAt430!);
+    expect(gainAt520!).toBeCloseTo(0.052, 6);
+
+    engine.syncRun(
+      makeState({
+        scrollSpeed: 520,
         rig: { ...makeState().rig, kiteVy: 540 },
       }),
       [],

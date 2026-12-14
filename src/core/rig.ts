@@ -115,7 +115,7 @@ export function stepRig(
   }
   const kiteAy = dt > 0 ? (kiteVy - vyBeforeStep) / dt : 0;
 
-  // 3. Pygmy Hog Angular Pendulum (theta in [0, degToRad(76)])
+  // 3. Pygmy Hog Angular Pendulum (theta in [0, degToRad(85)])
   const climbRatio = kiteVy < 0 ? -kiteVy / PHYSICS.tapVelocity : 0;
   const effL = Math.max(20, PHYSICS.slackTensionEnabled ? r : PHYSICS.slingLength);
   const slackTorqueScale =

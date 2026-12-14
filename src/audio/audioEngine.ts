@@ -1,3 +1,4 @@
+import { OVERDRIVE, PHYSICS } from '../core/constants';
 import type { GameOverCause, RunEvent, RunState, SkyPhase } from '../core/types';
 
 export const MUTE_STORAGE_KEY = 'patang_muted_v1';
@@ -654,7 +655,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       return;
     }
 
-    const speedNorm = clamp((state.scrollSpeed - 260) / 170, 0, 1);
+    const speedSpan = Math.max(1, OVERDRIVE.maxSpeed - PHYSICS.scrollSpeed);
+    const speedNorm = clamp((state.scrollSpeed - PHYSICS.scrollSpeed) / speedSpan, 0, 1);
     const diveNorm = clamp(Math.max(0, state.rig.kiteVy) / 540, 0, 1);
     const cutoff = 260 + 240 * speedNorm + 180 * diveNorm;
     const gain = Math.min(0.075, 0.032 + 0.02 * speedNorm + 0.023 * diveNorm);

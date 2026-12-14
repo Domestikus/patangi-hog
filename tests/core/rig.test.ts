@@ -87,9 +87,13 @@ describe('Rig physics integrator', () => {
     expect(rig.kiteVy).toBeGreaterThanOrEqual(0);
   });
 
-  it('keeps theta clamped within [0, 76°] and hogY strictly below kiteY under rapid tapping', () => {
+  it('keeps theta clamped within [0, 85°] and hogY strictly below kiteY under rapid tapping', () => {
     let rig = createInitialRig();
-    const maxThetaRad = degToRad(PHYSICS.maxTrailAngleDeg);
+    const maxThetaRad = degToRad(85);
+
+    expect(PHYSICS.maxTrailAngleDeg).toBe(85);
+    expect(PHYSICS.tapSwingKick).toBe(5.6);
+    expect(PHYSICS.climbTrailFactor).toBe(6.5);
 
     for (let i = 0; i < 180; i++) {
       rig = stepRig(rig, i % 2 === 0, DT).rig;
@@ -99,14 +103,31 @@ describe('Rig physics integrator', () => {
     }
   });
 
+  it('reaches 85° tuck under brisk 0.50 s tapping while keeping hogY > kiteY on every tick', () => {
+    let rig = createInitialRig();
+    const targetRad = degToRad(85);
+    let maxThetaReached = 0;
+
+    // 4 seconds of brisk tapping every 0.50 s (30 ticks at 60 Hz)
+    for (let tick = 0; tick < 240; tick++) {
+      rig = stepRig(rig, tick % 30 === 0, DT).rig;
+      maxThetaReached = Math.max(maxThetaReached, rig.theta);
+      expect(rig.theta).toBeGreaterThanOrEqual(0);
+      expect(rig.theta).toBeLessThanOrEqual(targetRad + 1e-12);
+      expect(rig.hogY).toBeGreaterThan(rig.kiteY);
+    }
+
+    expect(maxThetaReached).toBeCloseTo(targetRad, 4);
+  });
+
   it('triggers SLACK during a dive and emits SLING_SNAP on taut snap after a tap', () => {
     let rig = createInitialRig();
     let sawSlack = false;
     let sawSnap = false;
     let snapFlashOnSnap = 0;
 
-    // Climb to build trail angle, then dive into deep slack (r ≈ 78.2 at tick 48)
-    for (let i = 0; i < 48; i++) {
+    // Climb to build trail angle, then dive into deep slack well clear of the Wind Ceiling
+    for (let i = 0; i < 65; i++) {
       const flap = i % 5 === 0 && i < 45;
       rig = stepRig(rig, flap, DT).rig;
       if (rig.r < PHYSICS.slingLength - PHYSICS.slackEpsilon && rig.slingMode === 'SLACK') {

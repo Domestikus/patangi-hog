@@ -139,7 +139,7 @@ function blendPalettes(from: SkyPalette, to: SkyPalette, t: number): SkyPalette 
 
 /**
  * Resolves the active Sky Phase palette for `runTimeSec`, applying a 3.0 s linear
- * RGB cross-fade at 20 s, 45 s, and 70 s.
+ * RGB cross-fade at 15 s, 35 s, and 60 s.
  */
 export function getBlendedPalette(runTimeSec: number): ResolvedPalette {
   const safeTime = Math.max(0, runTimeSec);
