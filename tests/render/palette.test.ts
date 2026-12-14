@@ -35,18 +35,18 @@ describe('lerpHexColor', () => {
 });
 
 describe('getBlendedPalette', () => {
-  it('returns exact boundary colors at 0, 19.9, 20, 21.5, 23, 45, 70, and 100 s', () => {
+  it('returns exact boundary colors at 0, 14.9, 15, 16.5, 18, 35, 60, and 100 s', () => {
     const morning = SKY_PHASE_PALETTES.MORNING;
     const afternoon = SKY_PHASE_PALETTES.AFTERNOON;
     const sunset = SKY_PHASE_PALETTES.GOLDEN_SUNSET;
     const night = SKY_PHASE_PALETTES.NEON_NIGHT;
 
-    // 0 s and 19.9 s: pure MORNING
+    // 0 s and 14.9 s: pure MORNING
     expect(getBlendedPalette(0)).toMatchObject({ ...morning, phase: 'MORNING', nightAmount: 0 });
-    expect(getBlendedPalette(19.9)).toMatchObject({ ...morning, phase: 'MORNING', nightAmount: 0 });
+    expect(getBlendedPalette(14.9)).toMatchObject({ ...morning, phase: 'MORNING', nightAmount: 0 });
 
-    // 20 s: start of 3.0 s cross-fade (t = 0 -> still MORNING colors)
-    expect(getBlendedPalette(20)).toMatchObject({
+    // 15 s: start of 3.0 s cross-fade (t = 0 -> still MORNING colors)
+    expect(getBlendedPalette(15)).toMatchObject({
       skyTop: morning.skyTop,
       skyMid: morning.skyMid,
       skyHorizon: morning.skyHorizon,
@@ -56,43 +56,43 @@ describe('getBlendedPalette', () => {
       lethalRooftopsCap: morning.lethalRooftopsCap,
     });
 
-    // 21.5 s: exact 50% linear RGB blend between MORNING and AFTERNOON
-    const mid21 = getBlendedPalette(21.5);
-    expect(mid21.skyTop).toBe(lerpHexColor(morning.skyTop, afternoon.skyTop, 0.5));
-    expect(mid21.skyMid).toBe(lerpHexColor(morning.skyMid, afternoon.skyMid, 0.5));
-    expect(mid21.skyHorizon).toBe(lerpHexColor(morning.skyHorizon, afternoon.skyHorizon, 0.5));
-    expect(mid21.celestial).toBe(lerpHexColor(morning.celestial, afternoon.celestial, 0.5));
-    expect(mid21.skyAccent).toBe(lerpHexColor(morning.skyAccent, afternoon.skyAccent, 0.5));
-    expect(mid21.farRooftops).toBe(lerpHexColor(morning.farRooftops, afternoon.farRooftops, 0.5));
-    expect(mid21.midRooftops).toBe(lerpHexColor(morning.midRooftops, afternoon.midRooftops, 0.5));
-    expect(mid21.lethalRooftops).toBe(lerpHexColor(morning.lethalRooftops, afternoon.lethalRooftops, 0.5));
-    expect(mid21.lethalRooftopsCap).toBe(
+    // 16.5 s: exact 50% linear RGB blend between MORNING and AFTERNOON
+    const mid16 = getBlendedPalette(16.5);
+    expect(mid16.skyTop).toBe(lerpHexColor(morning.skyTop, afternoon.skyTop, 0.5));
+    expect(mid16.skyMid).toBe(lerpHexColor(morning.skyMid, afternoon.skyMid, 0.5));
+    expect(mid16.skyHorizon).toBe(lerpHexColor(morning.skyHorizon, afternoon.skyHorizon, 0.5));
+    expect(mid16.celestial).toBe(lerpHexColor(morning.celestial, afternoon.celestial, 0.5));
+    expect(mid16.skyAccent).toBe(lerpHexColor(morning.skyAccent, afternoon.skyAccent, 0.5));
+    expect(mid16.farRooftops).toBe(lerpHexColor(morning.farRooftops, afternoon.farRooftops, 0.5));
+    expect(mid16.midRooftops).toBe(lerpHexColor(morning.midRooftops, afternoon.midRooftops, 0.5));
+    expect(mid16.lethalRooftops).toBe(lerpHexColor(morning.lethalRooftops, afternoon.lethalRooftops, 0.5));
+    expect(mid16.lethalRooftopsCap).toBe(
       lerpHexColor(morning.lethalRooftopsCap, afternoon.lethalRooftopsCap, 0.5),
     );
-    expect(mid21.nightAmount).toBe(0);
+    expect(mid16.nightAmount).toBe(0);
 
-    // 23 s: pure AFTERNOON
-    expect(getBlendedPalette(23)).toMatchObject({ ...afternoon, phase: 'AFTERNOON', nightAmount: 0 });
+    // 18 s: pure AFTERNOON
+    expect(getBlendedPalette(18)).toMatchObject({ ...afternoon, phase: 'AFTERNOON', nightAmount: 0 });
 
-    // 45 s: start of AFTERNOON -> GOLDEN_SUNSET cross-fade (t = 0 -> AFTERNOON colors)
-    expect(getBlendedPalette(45)).toMatchObject({
+    // 35 s: start of AFTERNOON -> GOLDEN_SUNSET cross-fade (t = 0 -> AFTERNOON colors)
+    expect(getBlendedPalette(35)).toMatchObject({
       skyTop: afternoon.skyTop,
       skyMid: afternoon.skyMid,
       skyHorizon: afternoon.skyHorizon,
       lethalRooftops: afternoon.lethalRooftops,
     });
-    expect(getBlendedPalette(46.5).skyTop).toBe(lerpHexColor(afternoon.skyTop, sunset.skyTop, 0.5));
-    expect(getBlendedPalette(48)).toMatchObject({ ...sunset, phase: 'GOLDEN_SUNSET', nightAmount: 0 });
+    expect(getBlendedPalette(36.5).skyTop).toBe(lerpHexColor(afternoon.skyTop, sunset.skyTop, 0.5));
+    expect(getBlendedPalette(38)).toMatchObject({ ...sunset, phase: 'GOLDEN_SUNSET', nightAmount: 0 });
 
-    // 70 s: start of GOLDEN_SUNSET -> NEON_NIGHT cross-fade (t = 0 -> GOLDEN_SUNSET colors)
-    expect(getBlendedPalette(70)).toMatchObject({
+    // 60 s: start of GOLDEN_SUNSET -> NEON_NIGHT cross-fade (t = 0 -> GOLDEN_SUNSET colors)
+    expect(getBlendedPalette(60)).toMatchObject({
       skyTop: sunset.skyTop,
       skyMid: sunset.skyMid,
       skyHorizon: sunset.skyHorizon,
       lethalRooftopsCap: sunset.lethalRooftopsCap,
     });
-    expect(getBlendedPalette(71.5).skyTop).toBe(lerpHexColor(sunset.skyTop, night.skyTop, 0.5));
-    expect(getBlendedPalette(71.5).nightAmount).toBeCloseTo(0.5, 6);
+    expect(getBlendedPalette(61.5).skyTop).toBe(lerpHexColor(sunset.skyTop, night.skyTop, 0.5));
+    expect(getBlendedPalette(61.5).nightAmount).toBeCloseTo(0.5, 6);
 
     // 100 s: pure NEON_NIGHT
     expect(getBlendedPalette(100)).toMatchObject({ ...night, phase: 'NEON_NIGHT', nightAmount: 1 });

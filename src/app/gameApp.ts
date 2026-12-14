@@ -34,9 +34,26 @@ interface AttractFadeState {
 }
 
 function nextPlaySeed(counter: number): number {
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    try {
+      const buf = new Uint32Array(1);
+      cryptoObj.getRandomValues(buf);
+      const value = buf[0] ?? 0;
+      if (value !== 0) {
+        return value >>> 0;
+      }
+    } catch {
+      // Fall back to time/counter entropy if crypto.getRandomValues throws.
+    }
+  }
   const nowPart = Date.now() >>> 0;
+  const perfPart =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? Math.floor(performance.now() * 1000) >>> 0
+      : 0;
   const mix = Math.imul(counter + 1, 0x9e3779b9) >>> 0;
-  return (nowPart ^ mix) >>> 0 || 1;
+  return (nowPart ^ perfPart ^ mix) >>> 0 || 1;
 }
 
 /**
@@ -60,7 +77,7 @@ export function createGameApp(mountEl: HTMLElement): GameApp {
   let cachedEntries = leaderboard.getEntries();
   let bestScore = leaderboard.getBestScore();
 
-  let attractSeedIndex = 0;
+  let attractSeedIndex = nextPlaySeed(0) % ATTRACT_SEEDS.length;
   let attractTapCooldown = 0;
   const attractFade: AttractFadeState = {
     phase: 'NONE',

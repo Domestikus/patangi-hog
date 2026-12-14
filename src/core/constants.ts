@@ -22,9 +22,9 @@ export const PHYSICS = {
   pendulumGravity: 1150,
   angularDamping: 6.2,
   windDragTorque: 4.2,
-  tapSwingKick: 4.8,
-  climbTrailFactor: 5.5,
-  maxTrailAngleDeg: 76,
+  tapSwingKick: 5.6,
+  climbTrailFactor: 6.5,
+  maxTrailAngleDeg: 85,
   kiteHitboxRadius: 13,
   kiteSliceRadius: 21,
   hogHitboxRadius: 13,
@@ -51,9 +51,20 @@ export const PHYSICS = {
 
 export const SKY_PHASE_THRESHOLDS = {
   MORNING: 0,
-  AFTERNOON: 20,
-  GOLDEN_SUNSET: 45,
-  NEON_NIGHT: 70,
+  AFTERNOON: 15,
+  GOLDEN_SUNSET: 35,
+  NEON_NIGHT: 60,
+} as const;
+
+export const OVERDRIVE = {
+  startSec: 100,
+  timeConstantSec: 90,
+  baseSpeed: 450,
+  maxSpeed: 520,
+  minGap: [0.64, 0.88] as const,
+  minTelegraphSec: 0.45,
+  minAscentSec: 0.4,
+  minCloudCadence: [4.2, 6.4] as const,
 } as const;
 
 export const SCORING = {

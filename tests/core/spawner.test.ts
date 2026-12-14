@@ -24,17 +24,16 @@ function assertPassabilityInvariantsForKite(kite: RivalKite): void {
 }
 
 describe('Sky Phase escalation and scroll speed curve', () => {
-  it('maps runTimeSec to the exact SkyPhase thresholds', () => {
+  it('maps runTimeSec to the exact SkyPhase thresholds (0 / 15 / 35 / 60 s)', () => {
     const cases: Array<[number, SkyPhase]> = [
       [0, 'MORNING'],
-      [10, 'MORNING'],
-      [19.99, 'MORNING'],
-      [20, 'AFTERNOON'],
-      [44.99, 'AFTERNOON'],
-      [45, 'GOLDEN_SUNSET'],
-      [69.99, 'GOLDEN_SUNSET'],
-      [70, 'NEON_NIGHT'],
-      [130, 'NEON_NIGHT'],
+      [14.9, 'MORNING'],
+      [15, 'AFTERNOON'],
+      [34.99, 'AFTERNOON'],
+      [35, 'GOLDEN_SUNSET'],
+      [59.99, 'GOLDEN_SUNSET'],
+      [60, 'NEON_NIGHT'],
+      [100, 'NEON_NIGHT'],
       [200, 'NEON_NIGHT'],
     ];
 
@@ -43,60 +42,88 @@ describe('Sky Phase escalation and scroll speed curve', () => {
     }
   });
 
-  it('ramps scrollSpeed linearly across phases and caps at 430 for t >= 130 s', () => {
+  it('ramps scrollSpeed linearly across phases and approaches 520 px/s asymptotically in post-100s overdrive', () => {
     expect(getScrollSpeed(0)).toBeCloseTo(260, 8);
-    expect(getScrollSpeed(10)).toBeCloseTo(275, 8);
-    expect(getScrollSpeed(20)).toBeCloseTo(290, 8);
-    expect(getScrollSpeed(45)).toBeCloseTo(335, 8);
-    expect(getScrollSpeed(70)).toBeCloseTo(385, 8);
-    expect(getScrollSpeed(130)).toBeCloseTo(430, 8);
-    expect(getScrollSpeed(200)).toBeCloseTo(430, 8);
+    expect(getScrollSpeed(15)).toBeCloseTo(295, 8);
+    expect(getScrollSpeed(35)).toBeCloseTo(345, 8);
+    expect(getScrollSpeed(60)).toBeCloseTo(400, 8);
+    expect(getScrollSpeed(100)).toBeCloseTo(450, 8);
+    expect(getScrollSpeed(190)).toBeCloseTo(450 + 70 * (1 - Math.exp(-1)), 8);
+    expect(getScrollSpeed(600)).toBeCloseTo(450 + 70 * (1 - Math.exp(-500 / 90)), 8);
+
+    // Strictly monotonic past 100 s and strictly bounded < 520 px/s
+    let prev = getScrollSpeed(100);
+    for (const t of [110, 150, 190, 300, 600]) {
+      const speed = getScrollSpeed(t);
+      expect(speed).toBeGreaterThan(prev);
+      expect(speed).toBeLessThan(520);
+      prev = speed;
+    }
   });
 });
 
 describe('Opening beat and Morning phase rules', () => {
-  it('keeps 0.0-1.1 s clear, emits one welcoming Target Kite at t >= 1.1 s, and starts archetypes 1.5 s later', () => {
-    let state = createRunState(101);
+  it('rolls openingDelaySec in [0.85, 1.25] s, keeps runway clear, spawns a fair opening pattern, and varies across 50 seeds', () => {
+    const signatures = new Set<string>();
+    const delays: number[] = [];
 
-    // 0.0 to < 1.1 s (65 ticks = 1.0833 s): zero obstacles
-    for (let tick = 0; tick < 65; tick++) {
-      const res = stepRun(state, { flapPressed: tick % 25 === 0 }, DT);
-      state = res.state;
-      expect(state.rivalKites).toHaveLength(0);
+    for (let seed = 1; seed <= 50; seed++) {
+      let state = createRunState(seed * 17 + 3);
+      expect(state.spawner.openingDelaySec).toBeNull();
+
+      // Tick 1 establishes seeded openingDelaySec
+      state = stepRun(state, { flapPressed: true }, DT).state;
+      const delay = state.spawner.openingDelaySec;
+      expect(delay).not.toBeNull();
+      expect(delay!).toBeGreaterThanOrEqual(0.85);
+      expect(delay!).toBeLessThanOrEqual(1.25);
+      delays.push(delay!);
+
+      // Clear until runTimeSec reaches openingDelaySec
+      while (!state.spawner.openingSpawned && state.runTimeSec + DT < delay!) {
+        state = stepRun(state, { flapPressed: state.rig.kiteY > 235 && state.rig.kiteVy > 0 }, DT).state;
+        expect(state.rivalKites).toHaveLength(0);
+        expect(state.thunderClouds).toHaveLength(0);
+      }
+
+      // Advance until opening beat spawns
+      while (!state.spawner.openingSpawned) {
+        state = stepRun(state, { flapPressed: state.rig.kiteY > 235 && state.rig.kiteVy > 0 }, DT).state;
+      }
+
+      expect(state.runTimeSec).toBeGreaterThanOrEqual(delay!);
       expect(state.thunderClouds).toHaveLength(0);
+      expect(state.rivalKites.length).toBeGreaterThanOrEqual(1);
+      expect(state.rivalKites.length).toBeLessThanOrEqual(2);
+
+      for (const kite of state.rivalKites) {
+        expect(kite.lifecycle).toBe('ALOFT');
+        assertPassabilityInvariantsForKite(kite);
+      }
+
+      const minSpawnX = Math.min(...state.rivalKites.map((k) => k.headX));
+      const maxSpawnX = Math.max(
+        ...state.rivalKites.map((k) => Math.max(k.headX, k.anchorX + k.anchorOffsetX)),
+      );
+      const formationSpanSec = Math.max(0, (maxSpawnX - minSpawnX) / state.scrollSpeed);
+      expect(state.spawner.nextFormationTimer).toBeGreaterThanOrEqual(formationSpanSec + 1.25 - 1e-6);
+      expect(state.spawner.nextFormationTimer).toBeLessThanOrEqual(formationSpanSec + 1.55 + 1e-6);
+
+      const sig = state.rivalKites
+        .map((k) => `${k.kind}:${k.baseY < 245 ? 'HIGH' : 'LOW'}`)
+        .join('->');
+      signatures.add(sig);
     }
 
-    // Tick 66 (1.10 s): welcoming aloft Target Kite spawns
-    const openingStep = stepRun(state, { flapPressed: false }, DT);
-    state = openingStep.state;
-    expect(state.runTimeSec).toBeGreaterThanOrEqual(1.1);
-    expect(state.rivalKites).toHaveLength(1);
-    const welcome = state.rivalKites[0]!;
-    expect(welcome.kind).toBe('TARGET');
-    expect(welcome.lifecycle).toBe('ALOFT');
-    expect(welcome.headX).toBeCloseTo(PLAYFIELD.width + 24, 6);
-    expect(welcome.baseY).toBeGreaterThanOrEqual(165);
-    expect(welcome.baseY).toBeLessThanOrEqual(225);
-    expect(state.spawner.openingSpawned).toBe(true);
-    expect(state.spawner.nextFormationTimer).toBeCloseTo(1.5, 6);
-
-    // Next 89 ticks (~1.483 s): no second formation yet
-    for (let tick = 0; tick < 89; tick++) {
-      const res = stepRun(state, { flapPressed: tick % 22 === 0 }, DT);
-      state = res.state;
-      expect(state.rivalKites.length).toBeLessThanOrEqual(1);
-    }
-
-    // One more tick crosses 1.5 s after opening -> first archetype formation spawns
-    const firstArchetypeStep = stepRun(state, { flapPressed: false }, DT);
-    state = firstArchetypeStep.state;
-    expect(state.rivalKites.length).toBeGreaterThanOrEqual(2);
+    // Multiple distinct opening delays and opening pattern shapes occur across 50 seeds
+    expect(new Set(delays.map((d) => d.toFixed(3))).size).toBeGreaterThan(10);
+    expect(signatures.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('spawns zero telegraphed rooftop launches and zero Thunder Clouds during Morning (0-20 s)', () => {
+  it('spawns zero telegraphed rooftop launches and zero Thunder Clouds during Morning (0-15 s)', () => {
     for (const seed of [11, 22, 33, 44]) {
       let state = createRunState(seed);
-      for (let tick = 0; tick < 19 * 60; tick++) {
+      for (let tick = 0; tick < 14 * 60; tick++) {
         // Keep Rig alive safely in mid-lane
         const shouldFlap = state.rig.kiteY > 240 && state.rig.kiteVy > 0;
         const res = stepRun(state, { flapPressed: shouldFlap }, DT);
@@ -110,7 +137,7 @@ describe('Opening beat and Morning phase rules', () => {
           expect(ev.type).not.toBe('LAUNCH_TELEGRAPH');
         }
 
-        // Prevent game over from spoiling full 19s spawner check
+        // Prevent game over from spoiling full Morning spawner check
         if (state.isGameOver) {
           state = {
             ...state,
@@ -125,20 +152,26 @@ describe('Opening beat and Morning phase rules', () => {
   });
 });
 
-describe('Spawner 4 hard passability invariants & anti-repetition', () => {
-  it('enforces all 4 Passability Invariants and zero back-to-back archetype repeats across 500+ formations', () => {
+describe('Spawner 4 hard passability invariants, 10 archetypes & overdrive', () => {
+  it('enforces all 4 Passability Invariants, zero back-to-back repeats, and exercises all 10 archetypes including 100-300 s overdrive across 600+ formations', () => {
     let totalFormations = 0;
+    const seenArchetypes = new Set<ArchetypeId>();
+    const tripleShapes = new Set<'DESC' | 'ASC' | 'V'>();
+    let sawStaggeredLauncher = false;
 
     for (const seed of [101, 202, 303, 777]) {
       let state = createRunState(seed);
-      // Advance directly into seeded progression across all 4 Sky Phases
       let formationsThisSeed = 0;
       let prevRecent0: ArchetypeId | null = null;
       let prevCorridorY = state.spawner.lastCorridorCenterY;
       let prevFormationX = state.spawner.lastFormationX;
 
-      while (formationsThisSeed < 140) {
-        const nextRunTimeSec = state.runTimeSec + DT;
+      while (formationsThisSeed < 170 || state.runTimeSec < 160) {
+        // Jump into 100-300 s overdrive once we reach 120 formations on a seed
+        let nextRunTimeSec = state.runTimeSec + DT;
+        if (formationsThisSeed === 120 && nextRunTimeSec < 100) {
+          nextRunTimeSec = 100;
+        }
         const nextSkyPhase = getSkyPhase(nextRunTimeSec);
         const nextScrollSpeed = getScrollSpeed(nextRunTimeSec);
 
@@ -171,18 +204,46 @@ describe('Spawner 4 hard passability invariants & anti-repetition', () => {
 
         const newlySpawnedKites = res.rivalKites.filter((k) => !beforeIds.has(k.id));
 
-        // Detect new archetype formation (excluding the opening welcoming kite)
+        // Detect new archetype formation (excluding the opening beat)
+        const currentArchetype = res.spawner.recentArchetypes[0];
         const archetypeChanged =
-          res.spawner.recentArchetypes[0] !== null &&
-          res.spawner.recentArchetypes[0] !== prevRecent0;
-        if (newlySpawnedKites.length > 0 && res.spawner.recentArchetypes[0] !== null) {
+          currentArchetype !== null && currentArchetype !== prevRecent0;
+        if (newlySpawnedKites.length > 0 && currentArchetype !== null) {
           formationsThisSeed++;
           totalFormations++;
+          seenArchetypes.add(currentArchetype);
+
+          if (currentArchetype === 'triple-slice-cascade' && newlySpawnedKites.length === 3) {
+            const [k1, k2, k3] = newlySpawnedKites;
+            const d1 = k2!.baseY - k1!.baseY;
+            const d2 = k3!.baseY - k2!.baseY;
+            if (d1 > 0 && d2 > 0) {
+              tripleShapes.add('DESC');
+            } else if (d1 < 0 && d2 < 0) {
+              tripleShapes.add('ASC');
+            } else if (d1 > 0 && d2 < 0) {
+              tripleShapes.add('V');
+            }
+          }
+
+          if (currentArchetype === 'twin-rooftop-stagger' && newlySpawnedKites.length === 2) {
+            const [k1, k2] = newlySpawnedKites;
+            expect(k1!.lifecycle).toBe('TELEGRAPH');
+            expect(k2!.lifecycle).toBe('TELEGRAPH');
+            expect(k1!.anchorX).toBeCloseTo(PLAYFIELD.width, 6);
+            expect(k2!.anchorX).toBeGreaterThan(PLAYFIELD.width);
+            const offsetX = k2!.anchorX - PLAYFIELD.width;
+            expect(k2!.telegraphRemaining).toBeCloseTo(
+              k2!.telegraphDuration + offsetX / Math.max(1, nextScrollSpeed),
+              6,
+            );
+            sawStaggeredLauncher = true;
+          }
 
           // 2-step anti-repetition: never repeats back-to-back
           expect(archetypeChanged).toBe(true);
-          expect(res.spawner.recentArchetypes[0]).not.toBe(prevRecent0);
-          prevRecent0 = res.spawner.recentArchetypes[0];
+          expect(currentArchetype).not.toBe(prevRecent0);
+          prevRecent0 = currentArchetype;
 
           // Invariant #3: vertical transition cap on corridor center delta
           const spawnX = Math.min(...newlySpawnedKites.map((k) => k.headX));
@@ -250,7 +311,68 @@ describe('Spawner 4 hard passability invariants & anti-repetition', () => {
       }
     }
 
-    expect(totalFormations).toBeGreaterThanOrEqual(500);
+    expect(totalFormations).toBeGreaterThanOrEqual(600);
+    expect(seenArchetypes.size).toBe(10);
+    expect(tripleShapes.size).toBe(3);
+    expect(sawStaggeredLauncher).toBe(true);
+  });
+
+  it('smoothly compresses overdrive gap, telegraph, ascent, and Thunder Cloud cadence past 100 s', () => {
+    const runTimeSec = 400; // o = 1 - exp(-300 / 90) ≈ 0.9643
+    const overdrive = 1 - Math.exp(-(runTimeSec - 100) / 90);
+    const expectedTelegraph = 0.5 + (0.45 - 0.5) * overdrive;
+    const expectedAscent = 0.44 + (0.4 - 0.44) * overdrive;
+    const minExpectedGap = 0.78 + (0.64 - 0.78) * overdrive;
+    const maxExpectedGap = 1.04 + (0.88 - 1.04) * overdrive;
+    const minExpectedCloud = 5.2 + (4.2 - 5.2) * overdrive;
+    const maxExpectedCloud = 8.0 + (6.4 - 8.0) * overdrive;
+
+    let sawOverdriveLauncher = false;
+    let sawOverdriveCloud = false;
+    const scrollSpeed = getScrollSpeed(runTimeSec);
+
+    for (let seed = 1; seed <= 40; seed++) {
+      const state: RunState = {
+        ...createRunState(seed),
+        runTimeSec,
+        scrollSpeed,
+        skyPhase: 'NEON_NIGHT',
+        spawner: {
+          ...createInitialSpawner(),
+          openingSpawned: true,
+          nextFormationTimer: 0,
+          nextCloudTimer: 0,
+        },
+      };
+
+      const res = stepSpawner(state, DT);
+      const minSpawnX = Math.min(...res.rivalKites.map((k) => k.headX));
+      const maxSpawnX = Math.max(
+        ...res.rivalKites.map((k) => Math.max(k.headX, k.anchorX + k.anchorOffsetX)),
+      );
+      const formationSpanSec = Math.max(0, (maxSpawnX - minSpawnX) / scrollSpeed);
+      const gap = res.spawner.nextFormationTimer - formationSpanSec;
+
+      expect(gap).toBeGreaterThanOrEqual(minExpectedGap - 1e-6);
+      expect(gap).toBeLessThanOrEqual(maxExpectedGap + 1e-6);
+
+      for (const kite of res.rivalKites) {
+        if (kite.lifecycle === 'TELEGRAPH') {
+          expect(kite.telegraphDuration).toBeCloseTo(expectedTelegraph, 6);
+          expect(kite.ascentDuration).toBeCloseTo(expectedAscent, 6);
+          sawOverdriveLauncher = true;
+        }
+      }
+
+      if (res.thunderClouds.length > 0) {
+        expect(res.spawner.nextCloudTimer).toBeGreaterThanOrEqual(minExpectedCloud - 1e-6);
+        expect(res.spawner.nextCloudTimer).toBeLessThanOrEqual(maxExpectedCloud + 1e-6);
+        sawOverdriveCloud = true;
+      }
+    }
+
+    expect(sawOverdriveLauncher).toBe(true);
+    expect(sawOverdriveCloud).toBe(true);
   });
 
   it('defers Thunder Cloud spawning by 0.35 s when an active Rival Kite within +/-140 px would violate Invariant #4', () => {
