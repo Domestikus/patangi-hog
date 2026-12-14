@@ -11,6 +11,7 @@ import { createRunState, stepRun } from '../core/simulation';
 import type { RunState } from '../core/types';
 import { createInputController } from '../input/inputController';
 import { createGameRenderer } from '../render/renderer';
+import { computeViewportLayout } from '../render/viewport';
 import { createLeaderboardStore } from '../storage/leaderboard';
 import {
   createInitialKioskState,
@@ -54,6 +55,14 @@ function nextPlaySeed(counter: number): number {
       : 0;
   const mix = Math.imul(counter + 1, 0x9e3779b9) >>> 0;
   return (nowPart ^ perfPart ^ mix) >>> 0 || 1;
+}
+
+function readSafeTopPx(el: HTMLElement): number {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return 0;
+  }
+  const parsed = Number.parseFloat(window.getComputedStyle(el).paddingTop);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 /**
@@ -208,22 +217,32 @@ export function createGameApp(mountEl: HTMLElement): GameApp {
   const input = createInputController({
     isInitialsEntry: () => kioskState.screen === 'INITIALS_ENTRY',
   });
-  input.attach(stageEl, (action) => {
+  input.attach(viewportEl, (action) => {
     handleKioskAction(action);
   });
 
   function updateStageSize(): void {
     const vw = Math.max(1, viewportEl.clientWidth || window.innerWidth);
     const vh = Math.max(1, viewportEl.clientHeight || window.innerHeight);
-    const scale = Math.min(vw / PLAYFIELD.width, vh / PLAYFIELD.height);
-    const stageW = Math.max(1, Math.floor(PLAYFIELD.width * scale));
-    const stageH = Math.max(1, Math.floor(PLAYFIELD.height * scale));
+    const layout = computeViewportLayout(vw, vh);
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
+    const safeTopPx = readSafeTopPx(overlays.element);
 
-    stageEl.style.width = `${stageW}px`;
-    stageEl.style.height = `${stageH}px`;
-    stageEl.style.setProperty('--stage-scale', String(stageW / PLAYFIELD.width));
-    renderer.resize(stageW, stageH, dpr);
+    viewportEl.dataset.layout = layout.mode;
+    stageEl.dataset.layout = layout.mode;
+    overlays.setLayoutMode(layout.mode);
+
+    if (layout.mode === 'portrait') {
+      stageEl.style.width = '100%';
+      stageEl.style.height = '100%';
+      stageEl.style.removeProperty('--stage-scale');
+    } else {
+      stageEl.style.width = `${layout.canvasCssW}px`;
+      stageEl.style.height = `${layout.canvasCssH}px`;
+      stageEl.style.setProperty('--stage-scale', String(layout.canvasCssW / PLAYFIELD.width));
+    }
+
+    renderer.resize(layout, dpr, safeTopPx);
   }
 
   function stepAttractSimulation(): void {
@@ -364,6 +383,7 @@ export function createGameApp(mountEl: HTMLElement): GameApp {
     typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateStageSize()) : null;
   resizeObserver?.observe(viewportEl);
   window.addEventListener('resize', updateStageSize);
+  window.addEventListener('orientationchange', updateStageSize);
   document.addEventListener('visibilitychange', onVisibilityChange);
 
   updateStageSize();
@@ -389,6 +409,7 @@ export function createGameApp(mountEl: HTMLElement): GameApp {
       }
       resizeObserver?.disconnect();
       window.removeEventListener('resize', updateStageSize);
+      window.removeEventListener('orientationchange', updateStageSize);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       input.detach();
       audio.dispose();

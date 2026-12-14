@@ -1,4 +1,5 @@
 import type { GameOverCause, SkyPhase } from '../core/types';
+import type { LayoutMode } from '../render/viewport';
 import type { LeaderboardEntry } from '../storage/leaderboard';
 import type { InitialsSlotIndex, KioskState } from './kioskFsm';
 
@@ -13,6 +14,7 @@ export interface OverlayCallbacks {
 
 export interface OverlayController {
   element: HTMLElement;
+  setLayoutMode(mode: LayoutMode): void;
   update(state: KioskState, entries: readonly LeaderboardEntry[]): void;
   destroy(): void;
 }
@@ -383,6 +385,7 @@ export function createOverlayController(callbacks: OverlayCallbacks): OverlayCon
   let lastToastMessage: string | null | undefined = undefined;
   let lastInitialsKey = '';
   let lastMuteBelowHitbox: boolean | null = null;
+  let lastLayoutMode: LayoutMode | null = null;
 
   function renderMuteButton(muted: boolean, belowHitbox: boolean): void {
     if (lastMuted === muted && lastMuteBelowHitbox === belowHitbox) {
@@ -402,6 +405,15 @@ export function createOverlayController(callbacks: OverlayCallbacks): OverlayCon
 
   return {
     element: root,
+
+    setLayoutMode(mode: LayoutMode): void {
+      if (lastLayoutMode === mode) {
+        return;
+      }
+      lastLayoutMode = mode;
+      attractCta.textContent = mode === 'portrait' ? 'TAP TO FLY' : 'TAP / SPACE TO FLY';
+      playAgainBtn.textContent = mode === 'portrait' ? 'PLAY AGAIN' : 'TAP / SPACE TO PLAY AGAIN';
+    },
 
     update(state: KioskState, entries: readonly LeaderboardEntry[]): void {
       const belowHitbox = state.screen === 'PLAYING' && state.showHitboxes;

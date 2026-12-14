@@ -252,6 +252,28 @@ function drawCrossfadedParallaxStrip(
   }
 }
 
+function drawStarField(
+  ctx: CanvasRenderingContext2D,
+  visualTimeSec: number,
+  nightAmount: number,
+  skyAccent: string,
+  count: number,
+  seedMultX: number,
+  seedOffsetX: number,
+  phaseOffset: number,
+  resolveY: (index: number) => number,
+): void {
+  ctx.fillStyle = skyAccent;
+  for (let i = 0; i < count; i++) {
+    const sx = ((i * seedMultX + seedOffsetX) % (PLAYFIELD.width - 40)) + 20;
+    const sy = resolveY(i);
+    const twinkle = 0.55 + 0.45 * Math.sin(visualTimeSec * 2.4 + i * 1.7 + phaseOffset);
+    ctx.globalAlpha = nightAmount * twinkle * 0.85;
+    const size = i % 4 === 0 ? 3 : 2;
+    ctx.fillRect(sx - size * 0.5, sy - size * 0.5, size, size);
+  }
+}
+
 /**
  * Layer 1: Sky Phase gradient, celestial body/stars/clouds, and cached 3.5% paper-grain tile.
  */
@@ -261,25 +283,48 @@ export function drawSkyLayer(
   caches: SpriteCaches,
   visualTimeSec: number,
   distancePx: number,
+  topY: number = 0,
+  bottomY: number = PLAYFIELD.height,
 ): void {
+  const safeTopY = Math.min(0, topY);
+  const safeBottomY = Math.max(PLAYFIELD.height, bottomY);
+  const totalH = safeBottomY - safeTopY;
+
   const grad = ctx.createLinearGradient(0, 0, 0, PLAYFIELD.height);
   grad.addColorStop(0, palette.skyTop);
   grad.addColorStop(0.55, palette.skyMid);
   grad.addColorStop(1, palette.skyHorizon);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, PLAYFIELD.width, PLAYFIELD.height);
+  ctx.fillRect(0, safeTopY, PLAYFIELD.width, totalH);
 
   // Twinkling geometric stars as NEON_NIGHT deepens
   if (palette.nightAmount > 0.02) {
     ctx.save();
-    ctx.fillStyle = palette.skyAccent;
-    for (let i = 0; i < 24; i++) {
-      const sx = ((i * 197 + 43) % (PLAYFIELD.width - 40)) + 20;
-      const sy = ((i * 89 + 29) % 240) + 18;
-      const twinkle = 0.55 + 0.45 * Math.sin(visualTimeSec * 2.4 + i * 1.7);
-      ctx.globalAlpha = palette.nightAmount * twinkle * 0.85;
-      const size = i % 4 === 0 ? 3 : 2;
-      ctx.fillRect(sx - size * 0.5, sy - size * 0.5, size, size);
+    drawStarField(
+      ctx,
+      visualTimeSec,
+      palette.nightAmount,
+      palette.skyAccent,
+      24,
+      197,
+      43,
+      0,
+      (i) => ((i * 89 + 29) % 240) + 18,
+    );
+    if (safeTopY < -16) {
+      const bleedSpan = Math.max(1, Math.floor(-safeTopY - 24));
+      const extraStars = Math.min(32, Math.max(8, Math.floor(bleedSpan / 18)));
+      drawStarField(
+        ctx,
+        visualTimeSec,
+        palette.nightAmount,
+        palette.skyAccent,
+        extraStars,
+        233,
+        67,
+        0.7,
+        (i) => safeTopY + 14 + ((i * 131 + 19) % bleedSpan),
+      );
     }
     ctx.restore();
   }
@@ -322,7 +367,7 @@ export function drawSkyLayer(
   if (caches.paperGrainPattern) {
     ctx.save();
     ctx.fillStyle = caches.paperGrainPattern;
-    ctx.fillRect(0, 0, PLAYFIELD.width, PLAYFIELD.height);
+    ctx.fillRect(0, safeTopY, PLAYFIELD.width, totalH);
     ctx.restore();
   }
 }
@@ -1213,6 +1258,13 @@ export function drawPlayerRigLayer(
   ctx.restore();
 }
 
+const PHASE_WINDOW_GLOW: Readonly<Record<SkyPhase, number>> = {
+  MORNING: 0,
+  AFTERNOON: 0,
+  GOLDEN_SUNSET: 0.42,
+  NEON_NIGHT: 0.85,
+};
+
 /**
  * Layer 9: Foreground lethal Rooftops parapet (1.0x scroll, exact lethal edge at y = 480).
  */
@@ -1220,9 +1272,11 @@ export function drawLethalRooftopsLayer(
   ctx: CanvasRenderingContext2D,
   palette: ResolvedPalette,
   distancePx: number,
+  bottomY: number = PLAYFIELD.height,
 ): void {
   const y = PHYSICS.rooftopsY;
-  const h = PLAYFIELD.height - y;
+  const safeBottomY = Math.max(PLAYFIELD.height, bottomY);
+  const h = safeBottomY - y;
 
   // Main masonry wall
   ctx.fillStyle = palette.lethalRooftops;
@@ -1246,6 +1300,69 @@ export function drawLethalRooftopsLayer(
     ctx.globalAlpha = 0.25;
     ctx.fillRect(x + 10, y + 18, 44, 28);
     ctx.restore();
+  }
+
+  // Portrait lower bleed: continuous scrolling building façade columns & dusk/night windows
+  if (safeBottomY > PLAYFIELD.height) {
+    const facadeTopY = PLAYFIELD.height;
+    const facadeH = safeBottomY - facadeTopY;
+    const bayWidth = 192;
+    const bayOffset = ((distancePx % bayWidth) + bayWidth) % bayWidth;
+
+    const fromWindowGlow = PHASE_WINDOW_GLOW[palette.fromPhase];
+    const toWindowGlow = PHASE_WINDOW_GLOW[palette.toPhase];
+    const windowGlow =
+      palette.fromPhase === palette.toPhase
+        ? fromWindowGlow
+        : fromWindowGlow + (toWindowGlow - fromWindowGlow) * palette.blendT;
+
+    ctx.save();
+    ctx.fillStyle = INK_COLOR;
+    ctx.globalAlpha = 0.35;
+    ctx.fillRect(0, facadeTopY - 2, PLAYFIELD.width, 3);
+    for (let ledgeY = facadeTopY + 176; ledgeY < safeBottomY; ledgeY += 176) {
+      ctx.fillRect(0, ledgeY, PLAYFIELD.width, 3);
+    }
+    ctx.restore();
+
+    let bayIndex = Math.floor(distancePx / bayWidth);
+    for (let bx = -bayOffset; bx < PLAYFIELD.width + bayWidth; bx += bayWidth) {
+      ctx.save();
+      ctx.fillStyle = INK_COLOR;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(bx, facadeTopY, 3, facadeH);
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(bx + 3, facadeTopY, 12, facadeH);
+      ctx.fillRect(bx + bayWidth - 15, facadeTopY, 12, facadeH);
+      ctx.restore();
+
+      const rowPitch = 88;
+      const colOffsets = [34, 84, 134];
+      let rowIdx = 0;
+      for (let wy = facadeTopY + 28; wy < safeBottomY - 12; wy += rowPitch) {
+        for (let c = 0; c < colOffsets.length; c++) {
+          const wx = bx + colOffsets[c]!;
+          ctx.save();
+          ctx.fillStyle = INK_COLOR;
+          ctx.globalAlpha = 0.34;
+          ctx.fillRect(wx, wy, 24, 34);
+
+          const litSeed = (((bayIndex + c * 3 + rowIdx * 5) % 5) + 5) % 5;
+          if (windowGlow > 0.02 && litSeed !== 0) {
+            ctx.fillStyle = litSeed % 2 === 0 ? '#FFC857' : '#F49342';
+            ctx.globalAlpha = windowGlow * 0.55;
+            ctx.fillRect(wx + 3, wy + 3, 18, 26);
+          }
+
+          ctx.fillStyle = palette.lethalRooftopsCap;
+          ctx.globalAlpha = 0.22;
+          ctx.fillRect(wx - 2, wy + 34, 28, 3);
+          ctx.restore();
+        }
+        rowIdx += 1;
+      }
+      bayIndex += 1;
+    }
   }
 }
 
