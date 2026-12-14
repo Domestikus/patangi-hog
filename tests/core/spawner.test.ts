@@ -380,10 +380,10 @@ describe('Spawner 4 hard passability invariants, 10 archetypes & overdrive', () 
       id: 99,
       kind: 'HAZARD',
       lifecycle: 'ALOFT',
-      headX: 980,
+      headX: 740,
       headY: 240,
-      baseY: 240, // < 305 -> violates Invariant #4 near x = 1012
-      anchorX: 900,
+      baseY: 240, // < 305 -> violates Invariant #4 near x = 772
+      anchorX: 660,
       anchorOffsetX: 80,
       manjaAngleRad: (18 * Math.PI) / 180,
       bobPhase: 0,

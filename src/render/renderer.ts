@@ -115,55 +115,41 @@ function resolveHudMetrics(
   safeTopPx: number,
 ): HudMetrics {
   const hasStreak = state.score.streakCount >= 1 && state.score.streakTimer > 0;
-  if (layout.mode === 'portrait') {
-    const hudTop = safeTopPx + 12;
-    const upperBleedBottom = Math.max(hudTop + 44, layout.offsetY - 8);
-    const bleedRoom = upperBleedBottom - hudTop;
-    const compactVertical = bleedRoom < 88;
-    const streakY = compactVertical ? hudTop : Math.min(hudTop + 58, upperBleedBottom - 34);
-    const bannerY = hasStreak
-      ? Math.min(streakY + 36, Math.max(hudTop, upperBleedBottom - 20))
-      : compactVertical
-        ? Math.max(hudTop, upperBleedBottom - 20)
-        : Math.min(hudTop + 58, Math.max(hudTop, upperBleedBottom - 20));
-    const hitboxW = 94;
-    const hitboxH = 24;
-    const hitboxBelowMute = hudTop + 50 + hitboxH <= upperBleedBottom;
-    return {
-      scoreX: 16,
-      scoreY: hudTop,
-      scoreFontPx: 30,
-      bestY: hudTop + 34,
-      streakCenterX: layout.canvasCssW * 0.5,
-      streakY,
-      streakW: 136,
-      streakH: 30,
-      bannerCenterX: layout.canvasCssW * 0.5,
-      bannerY,
-      hitboxX: hitboxBelowMute
-        ? layout.canvasCssW - hitboxW - 14
-        : Math.max(16, layout.canvasCssW - hitboxW - 122),
-      hitboxY: hitboxBelowMute ? hudTop + 50 : hudTop + 10,
-      hitboxW,
-      hitboxH,
-    };
-  }
+  const playLeft = layout.offsetX;
+  const playRight = layout.offsetX + layout.playCssW;
+  const playCenterX = playLeft + layout.playCssW * 0.5;
+  const hudTop = Math.max(
+    safeTopPx + 10,
+    layout.mode === 'tall' ? safeTopPx + 10 : layout.offsetY + 12,
+  );
+  const compactWidth = layout.playCssW <= 420;
+  const streakW = compactWidth ? 116 : 144;
+  const deepTallUpperBleed = layout.mode === 'tall' && layout.topBleedCssPx - safeTopPx >= 96;
+
+  const streakY = deepTallUpperBleed ? hudTop + 48 : hudTop + 2;
+  const bannerY = deepTallUpperBleed
+    ? hasStreak
+      ? hudTop + 82
+      : hudTop + 48
+    : Math.max(layout.offsetY + 42 * layout.scale, hudTop + 44);
+  const hitboxW = 94;
+  const hitboxH = 24;
 
   return {
-    scoreX: 20,
-    scoreY: 14,
-    scoreFontPx: 32,
-    bestY: 48,
-    streakCenterX: PLAYFIELD.width * 0.5,
-    streakY: 14,
-    streakW: 148,
+    scoreX: playLeft + 14,
+    scoreY: hudTop,
+    scoreFontPx: compactWidth ? 28 : 32,
+    bestY: hudTop + 34,
+    streakCenterX: playCenterX,
+    streakY,
+    streakW,
     streakH: 30,
-    bannerCenterX: PLAYFIELD.width * 0.5,
-    bannerY: hasStreak ? 54 : 18,
-    hitboxX: PLAYFIELD.width - 98 - 16,
-    hitboxY: 14,
-    hitboxW: 98,
-    hitboxH: 24,
+    bannerCenterX: playCenterX,
+    bannerY,
+    hitboxX: playRight - hitboxW - 14,
+    hitboxY: hudTop + 52,
+    hitboxW,
+    hitboxH,
   };
 }
 
@@ -340,6 +326,20 @@ function drawHitboxOverlay(ctx: CanvasRenderingContext2D, state: RunState): void
   ctx.restore();
 }
 
+function withPlayfieldClip(
+  ctx: CanvasRenderingContext2D,
+  topY: number,
+  bottomY: number,
+  drawFn: () => void,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, topY, PLAYFIELD.width, bottomY - topY);
+  ctx.clip();
+  drawFn();
+  ctx.restore();
+}
+
 /**
  * Creates the 100% procedural HTML5 Canvas 2D Neo-Patang Arcade renderer.
  */
@@ -451,28 +451,22 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
       renderingCtx.fillStyle = SURROUND_BG;
       renderingCtx.fillRect(0, 0, backingW, backingH);
 
-      const isPortrait = currentLayout.mode === 'portrait';
-      const worldScale = isPortrait
-        ? currentLayout.scale * currentDpr
-        : Math.min(backingW / PLAYFIELD.width, backingH / PLAYFIELD.height);
-      const worldOffsetX = isPortrait
-        ? currentLayout.offsetX * currentDpr
-        : (backingW - PLAYFIELD.width * worldScale) * 0.5;
-      const worldOffsetY = isPortrait
-        ? currentLayout.offsetY * currentDpr
-        : (backingH - PLAYFIELD.height * worldScale) * 0.5;
-      const topY = isPortrait ? -currentLayout.topBleedWorld : 0;
-      const bottomY = isPortrait ? PLAYFIELD.height + currentLayout.bottomBleedWorld : PLAYFIELD.height;
-      const skyTopY = isPortrait ? topY - 12 : 0;
-      const skyBottomY = isPortrait ? bottomY + 12 : PLAYFIELD.height;
-      const rooftopsBottomY = isPortrait ? bottomY + 12 : PLAYFIELD.height;
+      const worldScale = currentLayout.scale * currentDpr;
+      const worldOffsetX = currentLayout.offsetX * currentDpr;
+      const worldOffsetY = currentLayout.offsetY * currentDpr;
+      const leftX = -currentLayout.leftBleedWorld;
+      const rightX = PLAYFIELD.width + currentLayout.rightBleedWorld;
+      const topY = -currentLayout.topBleedWorld;
+      const bottomY = PLAYFIELD.height + currentLayout.bottomBleedWorld;
+      const overscan = 12;
+      const bleedLeftX = leftX - overscan;
+      const bleedRightX = rightX + overscan;
+      const bleedTopY = topY - overscan;
+      const bleedBottomY = bottomY + overscan;
 
       renderingCtx.save();
       renderingCtx.translate(worldOffsetX, worldOffsetY);
       renderingCtx.scale(worldScale, worldScale);
-      renderingCtx.beginPath();
-      renderingCtx.rect(0, topY, PLAYFIELD.width, bottomY - topY);
-      renderingCtx.clip();
 
       // Screen nudge (70 ms 2 px on Slice) + decaying shake (250 ms 6 px on Game Over)
       const camOffset = { x: 0, y: 0 };
@@ -485,60 +479,106 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
       const palette = getBlendedPalette(state.runTimeSec);
 
       // Strict 11-layer painter's order (SPEC.md §7.3)
-      // Layer 1: Sky Phase gradient + celestial body/stars/clouds + paper-grain tile
+      // Layers 1, 2, 3: Full-bleed sky & far/mid Rooftops across [leftX, rightX] x [topY, bottomY]
       drawSkyLayer(
         renderingCtx,
         palette,
         caches,
         visualTimeSec,
         state.distancePx,
-        skyTopY,
-        skyBottomY,
+        bleedTopY,
+        bleedBottomY,
+        bleedLeftX,
+        bleedRightX,
       );
-      // Layer 2: Far Rooftops (0.18x) + ambient background festival kites
-      drawFarRooftopsLayer(renderingCtx, palette, caches, visualTimeSec, state.distancePx);
-      // Layer 3: Mid Rooftops (0.45x) + fluttering pennants + NEON_NIGHT lantern windows
-      drawMidRooftopsLayer(renderingCtx, palette, caches, visualTimeSec, state.distancePx);
-      // Layer 4: Wind Ceiling streaks (y = 0..36)
-      drawWindCeilingLayer(renderingCtx, state.rig, palette, state.distancePx);
-      // Layer 5: Severed Kites & dissolving lower snapped Manjas
-      drawSeveredKitesLayer(renderingCtx, state.rivalKites, palette.nightAmount);
-      // Layer 6: Active Rival Manjas & parapet Launch Telegraphs
-      drawManjasAndTelegraphsLayer(renderingCtx, state.rivalKites, visualTimeSec);
-      // Layer 7: Active Rival Kites & Thunder Clouds
-      drawRivalKitesAndCloudsLayer(
+      drawFarRooftopsLayer(
         renderingCtx,
-        state.rivalKites,
-        state.thunderClouds,
+        palette,
+        caches,
         visualTimeSec,
-        palette.nightAmount,
+        state.distancePx,
+        bleedLeftX,
+        bleedRightX,
       );
-      // Layer 8: Player Rig (Sling -> Pygmy Hog -> Player Kite)
-      drawPlayerRigLayer(renderingCtx, state, visualTimeSec, palette.nightAmount);
-      // Layer 9: Foreground lethal Rooftops parapet (1.0x, y = 480)
-      drawLethalRooftopsLayer(renderingCtx, palette, state.distancePx, rooftopsBottomY);
-      // Layer 10: Pooled particle FX (<= 80) + floating callouts
-      drawParticlesAndCalloutsLayer(
+      drawMidRooftopsLayer(
         renderingCtx,
-        particlePool.getActiveParticles(),
-        particlePool.getActiveCallouts(),
+        palette,
+        caches,
+        visualTimeSec,
+        state.distancePx,
+        bleedLeftX,
+        bleedRightX,
       );
-      // Layer 11: Minimal In-Run HUD + toggleable Hitbox Debug Overlay
-      if (options.showHitboxes) {
-        drawHitboxOverlay(renderingCtx, state);
-      }
-      const hudMetrics = resolveHudMetrics(state, currentLayout, currentSafeTopPx);
-      if (!isPortrait) {
-        drawHudLayer(renderingCtx, state, options, phaseBanner, hudMetrics);
-      }
-      renderingCtx.restore();
 
-      if (isPortrait) {
+      // Layers 4, 5, 6, 7, 8: Active Playable Lane clipped strictly to [0, 720] x [topY, bottomY]
+      withPlayfieldClip(renderingCtx, topY, bottomY, () => {
+        drawWindCeilingLayer(renderingCtx, state.rig, palette, state.distancePx);
+        drawSeveredKitesLayer(renderingCtx, state.rivalKites, palette.nightAmount);
+        drawManjasAndTelegraphsLayer(renderingCtx, state.rivalKites, visualTimeSec);
+        drawRivalKitesAndCloudsLayer(
+          renderingCtx,
+          state.rivalKites,
+          state.thunderClouds,
+          visualTimeSec,
+          palette.nightAmount,
+        );
+        drawPlayerRigLayer(renderingCtx, state, visualTimeSec, palette.nightAmount);
+      });
+
+      // Layer 9: Full-bleed Foreground lethal Rooftops parapet (1.0x, y = 480)
+      drawLethalRooftopsLayer(
+        renderingCtx,
+        palette,
+        state.distancePx,
+        bleedBottomY,
+        bleedLeftX,
+        bleedRightX,
+      );
+
+      // Wide-screen lane framing: subtle wing tint + crisp 2 px vertical rails at x = 0 and x = 720
+      if (currentLayout.leftBleedWorld > 0.5 || currentLayout.rightBleedWorld > 0.5) {
+        const spanH = bleedBottomY - bleedTopY;
         renderingCtx.save();
-        renderingCtx.scale(currentDpr, currentDpr);
-        drawHudLayer(renderingCtx, state, options, phaseBanner, hudMetrics);
+        renderingCtx.fillStyle = 'rgba(11, 16, 38, 0.18)';
+        if (bleedLeftX < 0) {
+          renderingCtx.fillRect(bleedLeftX, bleedTopY, -bleedLeftX, spanH);
+        }
+        if (bleedRightX > PLAYFIELD.width) {
+          renderingCtx.fillRect(PLAYFIELD.width, bleedTopY, bleedRightX - PLAYFIELD.width, spanH);
+        }
+
+        renderingCtx.fillStyle = INK_COLOR;
+        renderingCtx.fillRect(-1, bleedTopY, 2, spanH);
+        renderingCtx.fillRect(PLAYFIELD.width - 1, bleedTopY, 2, spanH);
+
+        if (palette.nightAmount > 0.02) {
+          renderingCtx.fillStyle = 'rgba(216, 248, 255, 0.22)';
+          renderingCtx.globalAlpha = palette.nightAmount;
+          renderingCtx.fillRect(1, bleedTopY, 1, spanH);
+          renderingCtx.fillRect(PLAYFIELD.width - 2, bleedTopY, 1, spanH);
+        }
         renderingCtx.restore();
       }
+
+      // Layer 10 & Hitbox Debug Overlay clipped strictly to [0, 720] x [topY, bottomY]
+      withPlayfieldClip(renderingCtx, topY, bottomY, () => {
+        drawParticlesAndCalloutsLayer(
+          renderingCtx,
+          particlePool.getActiveParticles(),
+          particlePool.getActiveCallouts(),
+        );
+        if (options.showHitboxes) {
+          drawHitboxOverlay(renderingCtx, state);
+        }
+      });
+      renderingCtx.restore();
+
+      // Layer 11: Minimal In-Run HUD in crisp CSS-pixel viewport space scaled by dpr
+      const hudMetrics = resolveHudMetrics(state, currentLayout, currentSafeTopPx);
+      renderingCtx.save();
+      renderingCtx.scale(currentDpr, currentDpr);
+      drawHudLayer(renderingCtx, state, options, phaseBanner, hudMetrics);
+      renderingCtx.restore();
 
       // Attract-mode fade overlay across full backing canvas
       if (options.attractFadeAlpha > 0) {

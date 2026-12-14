@@ -17,7 +17,7 @@ export function computeAttractTap(state: RunState, cooldownRemaining: number): b
 
   const { kiteX, kiteY, kiteVy, hogY } = state.rig;
   const minWindowX = kiteX - 30;
-  const maxWindowX = kiteX + 340;
+  const maxWindowX = kiteX + 310;
 
   let closestKite: RivalKite | null = null;
   for (const kite of state.rivalKites) {
@@ -42,7 +42,7 @@ export function computeAttractTap(state: RunState, cooldownRemaining: number): b
   }
 
   for (const cloud of state.thunderClouds) {
-    if (cloud.x >= kiteX - 40 && cloud.x <= kiteX + 240) {
+    if (cloud.x >= kiteX - 40 && cloud.x <= kiteX + 220) {
       desiredY = Math.max(desiredY, 155);
       break;
     }

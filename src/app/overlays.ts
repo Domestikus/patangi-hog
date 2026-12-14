@@ -228,7 +228,7 @@ export function formatFailureCause(cause: GameOverCause): string {
 }
 
 /**
- * Builds and updates the pointer-isolated DOM overlays inside the 960x540 stage.
+ * Builds and updates the pointer-isolated DOM overlays inside the full-bleed stage.
  */
 export function createOverlayController(callbacks: OverlayCallbacks): OverlayController {
   const root = createEl('div', 'kiosk-overlays');
@@ -384,15 +384,9 @@ export function createOverlayController(callbacks: OverlayCallbacks): OverlayCon
   let lastHighlightedRank: number | null | undefined = undefined;
   let lastToastMessage: string | null | undefined = undefined;
   let lastInitialsKey = '';
-  let lastMuteBelowHitbox: boolean | null = null;
   let lastLayoutMode: LayoutMode | null = null;
 
-  function renderMuteButton(muted: boolean, belowHitbox: boolean): void {
-    if (lastMuted === muted && lastMuteBelowHitbox === belowHitbox) {
-      return;
-    }
-    lastMuteBelowHitbox = belowHitbox;
-    muteBtn.classList.toggle('mute-btn--below-hitbox', belowHitbox);
+  function renderMuteButton(muted: boolean): void {
     if (lastMuted === muted) {
       return;
     }
@@ -411,13 +405,12 @@ export function createOverlayController(callbacks: OverlayCallbacks): OverlayCon
         return;
       }
       lastLayoutMode = mode;
-      attractCta.textContent = mode === 'portrait' ? 'TAP TO FLY' : 'TAP / SPACE TO FLY';
-      playAgainBtn.textContent = mode === 'portrait' ? 'PLAY AGAIN' : 'TAP / SPACE TO PLAY AGAIN';
+      attractCta.textContent = mode === 'tall' ? 'TAP TO FLY' : 'TAP / SPACE TO FLY';
+      playAgainBtn.textContent = mode === 'tall' ? 'PLAY AGAIN' : 'TAP / SPACE TO PLAY AGAIN';
     },
 
     update(state: KioskState, entries: readonly LeaderboardEntry[]): void {
-      const belowHitbox = state.screen === 'PLAYING' && state.showHitboxes;
-      renderMuteButton(state.muted, belowHitbox);
+      renderMuteButton(state.muted);
 
       if (lastToastMessage !== state.toastMessage) {
         lastToastMessage = state.toastMessage;

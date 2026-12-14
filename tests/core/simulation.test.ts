@@ -110,11 +110,11 @@ describe('stepRun simulation loop', () => {
       skyPhase: 'AFTERNOON',
       rig: {
         ...createInitialRig(),
-        kiteX: 958,
+        kiteX: 718,
         kiteY: 380,
         theta: 0,
-        hogX: 958,
-        hogY: 464, // hog clears rooftops (464 + 13 = 477 < 480) while overlapping TELEGRAPH kite at (960, 480)
+        hogX: 718,
+        hogY: 464, // hog clears rooftops (464 + 13 = 477 < 480) while overlapping TELEGRAPH kite at (720, 480)
       },
       rivalKites: [
         {
@@ -189,7 +189,7 @@ describe('stepRun simulation loop', () => {
   });
 
   it('converts a sliced Target Kite to SEVERED in Phase A so Phase B skips its body collision on the same tick', () => {
-    // Player Kite at (240, 225) after 1 non-flap step moves slightly down; place Target Kite head
+    // Player Kite at (165, 225) after 1 non-flap step moves slightly down; place Target Kite head
     // ~24 px above Player Kite (< 29 px body hitbox) while Target Manja passes within 22.5 px slice radius
     const target = makeAloftKite({
       id: 42,
@@ -230,7 +230,7 @@ describe('stepRun simulation loop', () => {
       },
       isGameOver: true,
       gameOverCause: 'rooftops',
-      gameOverPoint: { x: 240, y: PHYSICS.rooftopsY },
+      gameOverPoint: { x: 165, y: PHYSICS.rooftopsY },
     };
 
     const res = stepRun(gameOverState, { flapPressed: true }, DT);

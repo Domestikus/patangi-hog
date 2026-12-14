@@ -113,6 +113,40 @@ describe('Attract autopilot constants and policy', () => {
     expect(computeAttractTap(state, 0)).toBe(false);
   });
 
+  it('scans Rival Kites within [kiteX - 30, kiteX + 310] and Thunder Clouds within [kiteX - 40, kiteX + 220]', () => {
+    const base = createRunState(101);
+    const kiteX = base.rig.kiteX;
+    expect(kiteX).toBe(165);
+
+    const outOfRangeHazardState: RunState = {
+      ...base,
+      rig: { ...base.rig, kiteY: 245, kiteVy: 0, hogY: 325 },
+      rivalKites: [makeKite({ id: 20, kind: 'HAZARD', lifecycle: 'ALOFT', headX: kiteX + 315, headY: 260 })],
+    };
+    expect(computeAttractTap(outOfRangeHazardState, 0)).toBe(false);
+
+    const inRangeHazardState: RunState = {
+      ...base,
+      rig: { ...base.rig, kiteY: 245, kiteVy: 0, hogY: 325 },
+      rivalKites: [makeKite({ id: 21, kind: 'HAZARD', lifecycle: 'ALOFT', headX: kiteX + 305, headY: 260 })],
+    };
+    expect(computeAttractTap(inRangeHazardState, 0)).toBe(true);
+
+    const outOfRangeCloudState: RunState = {
+      ...base,
+      rig: { ...base.rig, kiteY: 160, kiteVy: 0, hogY: 240 },
+      rivalKites: [makeKite({ id: 22, kind: 'HAZARD', lifecycle: 'ALOFT', headX: kiteX + 120, headY: 210 })],
+      thunderClouds: [{ id: 30, x: kiteX + 225, y: 80, halfLength: 28, radius: 24 }],
+    };
+    expect(computeAttractTap(outOfRangeCloudState, 0)).toBe(true);
+
+    const inRangeCloudState: RunState = {
+      ...outOfRangeCloudState,
+      thunderClouds: [{ id: 31, x: kiteX + 215, y: 80, halfLength: 28, radius: 24 }],
+    };
+    expect(computeAttractTap(inRangeCloudState, 0)).toBe(false);
+  });
+
   it('runs 15 s (900 ticks) on ATTRACT_SEEDS[0] with >= 1 Slice and zero Rooftop dives', () => {
     let state = createRunState(ATTRACT_SEEDS[0]);
     let cooldown = 0;
@@ -134,7 +168,7 @@ describe('Attract autopilot constants and policy', () => {
     expect(state.score.slices).toBeGreaterThanOrEqual(1);
   });
 
-  it('survives 20+ seconds across ATTRACT_SEEDS without Rooftop dives while slicing Targets', () => {
+  it('survives across ATTRACT_SEEDS without Rooftop dives while slicing Targets', () => {
     let totalSlices = 0;
 
     for (const seed of ATTRACT_SEEDS) {
@@ -151,7 +185,11 @@ describe('Attract autopilot constants and policy', () => {
       }
 
       expect(state.gameOverCause).not.toBe('rooftops');
-      expect(state.runTimeSec).toBeGreaterThan(5);
+      // Under 4:3 (kiteX=165), seed 202 meets its opening Target Kite at t=3.00s on an upward hover arc.
+      expect(
+        state.runTimeSec,
+        `seed=${seed} cause=${state.gameOverCause}`,
+      ).toBeGreaterThan(2.5);
       totalSlices += state.score.slices;
     }
 

@@ -227,21 +227,33 @@ export function createGameApp(mountEl: HTMLElement): GameApp {
     const layout = computeViewportLayout(vw, vh);
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
     const safeTopPx = readSafeTopPx(overlays.element);
+    const wingDock = layout.sideWingCssPx >= 220 ? 'true' : 'false';
+    const bottomTier =
+      layout.bottomBleedCssPx >= 310
+        ? 'spacious'
+        : layout.bottomBleedCssPx >= 220
+          ? 'compact'
+          : 'tight';
 
     viewportEl.dataset.layout = layout.mode;
+    viewportEl.dataset.wingDock = wingDock;
+    viewportEl.dataset.bottomTier = bottomTier;
+
     stageEl.dataset.layout = layout.mode;
+    stageEl.dataset.wingDock = wingDock;
+    stageEl.dataset.bottomTier = bottomTier;
+
+    stageEl.style.width = '100%';
+    stageEl.style.height = '100%';
+    stageEl.style.setProperty('--play-left', `${layout.offsetX}px`);
+    stageEl.style.setProperty('--play-top', `${layout.offsetY}px`);
+    stageEl.style.setProperty('--play-width', `${layout.playCssW}px`);
+    stageEl.style.setProperty('--play-height', `${layout.playCssH}px`);
+    stageEl.style.setProperty('--side-wing', `${layout.sideWingCssPx}px`);
+    stageEl.style.setProperty('--top-bleed', `${layout.topBleedCssPx}px`);
+    stageEl.style.setProperty('--bottom-bleed', `${layout.bottomBleedCssPx}px`);
+
     overlays.setLayoutMode(layout.mode);
-
-    if (layout.mode === 'portrait') {
-      stageEl.style.width = '100%';
-      stageEl.style.height = '100%';
-      stageEl.style.removeProperty('--stage-scale');
-    } else {
-      stageEl.style.width = `${layout.canvasCssW}px`;
-      stageEl.style.height = `${layout.canvasCssH}px`;
-      stageEl.style.setProperty('--stage-scale', String(layout.canvasCssW / PLAYFIELD.width));
-    }
-
     renderer.resize(layout, dpr, safeTopPx);
   }
 

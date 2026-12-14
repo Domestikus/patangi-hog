@@ -3,12 +3,12 @@
  */
 
 export const PLAYFIELD = {
-  width: 960,
+  width: 720,
   height: 540,
   fixedDt: 1 / 60,
   maxFrameDt: 0.05,
   maxStepsPerFrame: 3,
-  kiteX: 240,
+  kiteX: 165,
   initialKiteY: 225,
   initialThetaDeg: 17.1,
 } as const;
