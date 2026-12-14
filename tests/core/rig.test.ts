@@ -12,7 +12,7 @@ describe('Rig physics integrator', () => {
   it('initializes with the locked opening pose', () => {
     const rig = createInitialRig();
 
-    expect(rig.kiteX).toBe(240);
+    expect(rig.kiteX).toBe(165);
     expect(rig.kiteY).toBe(225);
     expect(rig.kiteVy).toBe(0);
     expect(rig.theta).toBeCloseTo(degToRad(17.1), 10);

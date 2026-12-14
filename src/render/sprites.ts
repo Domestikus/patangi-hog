@@ -219,15 +219,54 @@ function getCachedStrip(
   return cache[phase] ?? null;
 }
 
+function resolveHorizontalSpan(
+  leftX: number,
+  rightX: number,
+): { safeLeftX: number; safeRightX: number; totalW: number } {
+  const safeLeftX = Math.min(0, leftX);
+  const safeRightX = Math.max(PLAYFIELD.width, rightX);
+  return { safeLeftX, safeRightX, totalW: safeRightX - safeLeftX };
+}
+
+function computeTileStart(
+  leftX: number,
+  scrollPx: number,
+  period: number,
+): { offset: number; firstIndex: number; firstTileX: number } {
+  const offset = ((scrollPx % period) + period) % period;
+  const firstIndex = Math.floor((leftX + offset) / period);
+  return {
+    offset,
+    firstIndex,
+    firstTileX: firstIndex * period - offset,
+  };
+}
+
+function wrapHorizontalScrollX(
+  index: number,
+  spacing: number,
+  phaseOffset: number,
+  scrollPx: number,
+  leftX: number,
+  wrapW: number,
+  margin: number,
+): number {
+  const raw = index * spacing + phaseOffset - scrollPx - leftX;
+  return (((raw % wrapW) + wrapW) % wrapW) + leftX - margin;
+}
+
 function drawTiledStrip(
   ctx: CanvasRenderingContext2D,
   strip: HTMLCanvasElement,
   scrollPx: number,
   topY: number,
+  leftX: number,
+  rightX: number,
 ): void {
-  const offset = ((scrollPx % ROOFTOP_STRIP_WIDTH) + ROOFTOP_STRIP_WIDTH) % ROOFTOP_STRIP_WIDTH;
-  ctx.drawImage(strip, -offset, topY);
-  ctx.drawImage(strip, ROOFTOP_STRIP_WIDTH - offset, topY);
+  const { firstTileX } = computeTileStart(leftX, scrollPx, ROOFTOP_STRIP_WIDTH);
+  for (let x = firstTileX; x < rightX; x += ROOFTOP_STRIP_WIDTH) {
+    ctx.drawImage(strip, x, topY);
+  }
 }
 
 function drawCrossfadedParallaxStrip(
@@ -237,17 +276,19 @@ function drawCrossfadedParallaxStrip(
   palette: ResolvedPalette,
   scrollPx: number,
   topY: number,
+  leftX: number,
+  rightX: number,
 ): void {
   const fromStrip = getCachedStrip(cache, palette.fromPhase, builder);
   const toStrip = getCachedStrip(cache, palette.toPhase, builder);
 
   if (fromStrip) {
-    drawTiledStrip(ctx, fromStrip, scrollPx, topY);
+    drawTiledStrip(ctx, fromStrip, scrollPx, topY, leftX, rightX);
   }
   if (toStrip && palette.fromPhase !== palette.toPhase && palette.blendT > 0) {
     ctx.save();
     ctx.globalAlpha = palette.blendT;
-    drawTiledStrip(ctx, toStrip, scrollPx, topY);
+    drawTiledStrip(ctx, toStrip, scrollPx, topY, leftX, rightX);
     ctx.restore();
   }
 }
@@ -261,16 +302,24 @@ function drawStarField(
   seedMultX: number,
   seedOffsetX: number,
   phaseOffset: number,
+  leftX: number,
+  rightX: number,
   resolveY: (index: number) => number,
 ): void {
   ctx.fillStyle = skyAccent;
-  for (let i = 0; i < count; i++) {
-    const sx = ((i * seedMultX + seedOffsetX) % (PLAYFIELD.width - 40)) + 20;
-    const sy = resolveY(i);
-    const twinkle = 0.55 + 0.45 * Math.sin(visualTimeSec * 2.4 + i * 1.7 + phaseOffset);
-    ctx.globalAlpha = nightAmount * twinkle * 0.85;
-    const size = i % 4 === 0 ? 3 : 2;
-    ctx.fillRect(sx - size * 0.5, sy - size * 0.5, size, size);
+  const startTileX = Math.floor(leftX / PLAYFIELD.width) * PLAYFIELD.width;
+  for (let tileX = startTileX; tileX < rightX; tileX += PLAYFIELD.width) {
+    for (let i = 0; i < count; i++) {
+      const sx = tileX + ((i * seedMultX + seedOffsetX) % (PLAYFIELD.width - 40)) + 20;
+      if (sx < leftX - 4 || sx > rightX + 4) {
+        continue;
+      }
+      const sy = resolveY(i);
+      const twinkle = 0.55 + 0.45 * Math.sin(visualTimeSec * 2.4 + i * 1.7 + phaseOffset);
+      ctx.globalAlpha = nightAmount * twinkle * 0.85;
+      const size = i % 4 === 0 ? 3 : 2;
+      ctx.fillRect(sx - size * 0.5, sy - size * 0.5, size, size);
+    }
   }
 }
 
@@ -285,7 +334,10 @@ export function drawSkyLayer(
   distancePx: number,
   topY: number = 0,
   bottomY: number = PLAYFIELD.height,
+  leftX: number = 0,
+  rightX: number = PLAYFIELD.width,
 ): void {
+  const { safeLeftX, safeRightX, totalW } = resolveHorizontalSpan(leftX, rightX);
   const safeTopY = Math.min(0, topY);
   const safeBottomY = Math.max(PLAYFIELD.height, bottomY);
   const totalH = safeBottomY - safeTopY;
@@ -295,7 +347,7 @@ export function drawSkyLayer(
   grad.addColorStop(0.55, palette.skyMid);
   grad.addColorStop(1, palette.skyHorizon);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, safeTopY, PLAYFIELD.width, totalH);
+  ctx.fillRect(safeLeftX, safeTopY, totalW, totalH);
 
   // Twinkling geometric stars as NEON_NIGHT deepens
   if (palette.nightAmount > 0.02) {
@@ -309,6 +361,8 @@ export function drawSkyLayer(
       197,
       43,
       0,
+      safeLeftX,
+      safeRightX,
       (i) => ((i * 89 + 29) % 240) + 18,
     );
     if (safeTopY < -16) {
@@ -323,6 +377,8 @@ export function drawSkyLayer(
         233,
         67,
         0.7,
+        safeLeftX,
+        safeRightX,
         (i) => safeTopY + 14 + ((i * 131 + 19) % bleedSpan),
       );
     }
@@ -330,7 +386,7 @@ export function drawSkyLayer(
   }
 
   // Celestial sun / moon disc
-  const celestialX = 760;
+  const celestialX = 560;
   const celestialY = palette.phase === 'GOLDEN_SUNSET' ? 245 : 108;
   const celestialR = palette.nightAmount > 0.5 ? 28 : 34;
 
@@ -352,8 +408,10 @@ export function drawSkyLayer(
   ctx.fillStyle = palette.skyAccent;
   ctx.globalAlpha = 0.24 - palette.nightAmount * 0.12;
   const cloudScroll = distancePx * 0.05;
-  for (let i = 0; i < 4; i++) {
-    const cx = (((i * 280 + 90 - cloudScroll) % (PLAYFIELD.width + 200)) + PLAYFIELD.width + 200) % (PLAYFIELD.width + 200) - 100;
+  const cloudWrapW = Math.ceil((totalW + 240) / 280) * 280;
+  const cloudCount = Math.max(4, Math.round(cloudWrapW / 280));
+  for (let i = 0; i < cloudCount; i++) {
+    const cx = wrapHorizontalScrollX(i, 280, 90, cloudScroll, safeLeftX, cloudWrapW, 100);
     const cy = 78 + (i % 3) * 46;
     ctx.beginPath();
     ctx.ellipse(cx, cy, 48, 15, 0, 0, Math.PI * 2);
@@ -367,7 +425,7 @@ export function drawSkyLayer(
   if (caches.paperGrainPattern) {
     ctx.save();
     ctx.fillStyle = caches.paperGrainPattern;
-    ctx.fillRect(0, safeTopY, PLAYFIELD.width, totalH);
+    ctx.fillRect(safeLeftX, safeTopY, totalW, totalH);
     ctx.restore();
   }
 }
@@ -381,17 +439,20 @@ export function drawFarRooftopsLayer(
   caches: SpriteCaches,
   visualTimeSec: number,
   distancePx: number,
+  leftX: number = 0,
+  rightX: number = PLAYFIELD.width,
 ): void {
+  const { safeLeftX, safeRightX, totalW } = resolveHorizontalSpan(leftX, rightX);
+
   // Tiny ambient background festival kites
   const ambientColors = ['#FFD22E', '#FF3355', '#38BDF8', '#F49342', '#FFF4B8'];
   ctx.save();
   ctx.globalAlpha = 0.45 - palette.nightAmount * 0.15;
-  for (let i = 0; i < 5; i++) {
-    const scroll = distancePx * 0.10;
-    const kx =
-      (((i * 215 + 140 - scroll) % (PLAYFIELD.width + 120)) + PLAYFIELD.width + 120) %
-        (PLAYFIELD.width + 120) -
-      60;
+  const kiteWrapW = Math.ceil((totalW + 120) / 215) * 215;
+  const kiteCount = Math.max(5, Math.round(kiteWrapW / 215));
+  for (let i = 0; i < kiteCount; i++) {
+    const scroll = distancePx * 0.1;
+    const kx = wrapHorizontalScrollX(i, 215, 140, scroll, safeLeftX, kiteWrapW, 60);
     const ky = 120 + (i % 3) * 58 + Math.sin(visualTimeSec * 1.6 + i * 1.4) * 7;
     ctx.save();
     ctx.translate(kx, ky);
@@ -416,6 +477,8 @@ export function drawFarRooftopsLayer(
     palette,
     distancePx * 0.18,
     farTopY,
+    safeLeftX,
+    safeRightX,
   );
 }
 
@@ -428,7 +491,10 @@ export function drawMidRooftopsLayer(
   caches: SpriteCaches,
   visualTimeSec: number,
   distancePx: number,
+  leftX: number = 0,
+  rightX: number = PLAYFIELD.width,
 ): void {
+  const { safeLeftX, safeRightX } = resolveHorizontalSpan(leftX, rightX);
   const midTopY = PHYSICS.rooftopsY - MID_STRIP_HEIGHT + 44;
   const scrollPx = distancePx * 0.45;
   drawCrossfadedParallaxStrip(
@@ -438,23 +504,25 @@ export function drawMidRooftopsLayer(
     palette,
     scrollPx,
     midTopY,
+    safeLeftX,
+    safeRightX,
   );
 
   // Animated fluttering triangular pennants along the clothesline spans
-  const offset = ((scrollPx % ROOFTOP_STRIP_WIDTH) + ROOFTOP_STRIP_WIDTH) % ROOFTOP_STRIP_WIDTH;
+  const { firstTileX } = computeTileStart(safeLeftX, scrollPx, ROOFTOP_STRIP_WIDTH);
   const pennantColors = ['#FFD22E', '#FF3355', '#1DA1F2', '#F9FAFB', '#F49342'];
   const spans = [
     { x0: 148, y0: midTopY + MID_STRIP_HEIGHT - 178, x1: 262, y1: midTopY + MID_STRIP_HEIGHT - 190 },
     { x0: 558, y0: midTopY + MID_STRIP_HEIGHT - 204, x1: 702, y1: midTopY + MID_STRIP_HEIGHT - 154 },
   ];
 
-  for (const tileShift of [0, ROOFTOP_STRIP_WIDTH]) {
+  for (let tileShift = firstTileX; tileShift < safeRightX; tileShift += ROOFTOP_STRIP_WIDTH) {
     for (let sIdx = 0; sIdx < spans.length; sIdx++) {
       const span = spans[sIdx]!;
       for (let i = 0; i < 6; i++) {
         const t = (i + 0.5) / 6;
-        const px = span.x0 + (span.x1 - span.x0) * t - offset + tileShift;
-        if (px < -16 || px > PLAYFIELD.width + 16) {
+        const px = span.x0 + (span.x1 - span.x0) * t + tileShift;
+        if (px < safeLeftX - 16 || px > safeRightX + 16) {
           continue;
         }
         const sag = 4 * t * (1 - t) * 18;
@@ -1273,28 +1341,31 @@ export function drawLethalRooftopsLayer(
   palette: ResolvedPalette,
   distancePx: number,
   bottomY: number = PLAYFIELD.height,
+  leftX: number = 0,
+  rightX: number = PLAYFIELD.width,
 ): void {
+  const { safeLeftX, safeRightX, totalW } = resolveHorizontalSpan(leftX, rightX);
   const y = PHYSICS.rooftopsY;
   const safeBottomY = Math.max(PLAYFIELD.height, bottomY);
   const h = safeBottomY - y;
 
   // Main masonry wall
   ctx.fillStyle = palette.lethalRooftops;
-  ctx.fillRect(0, y, PLAYFIELD.width, h);
+  ctx.fillRect(safeLeftX, y, totalW, h);
 
   // Parapet coping cap aligned strictly to lethal y = 480
   ctx.fillStyle = palette.lethalRooftopsCap;
-  ctx.fillRect(0, y, PLAYFIELD.width, 9);
+  ctx.fillRect(safeLeftX, y, totalW, 9);
 
   // Crisp 2.5 px ink top border
   ctx.fillStyle = INK_COLOR;
-  ctx.fillRect(0, y, PLAYFIELD.width, 2.5);
+  ctx.fillRect(safeLeftX, y, totalW, 2.5);
 
   // Scrolling parapet mortar joints & lower recessed architectural panels
   const tile = 64;
-  const offset = ((distancePx % tile) + tile) % tile;
+  const { firstTileX: startTileX } = computeTileStart(safeLeftX, distancePx, tile);
   ctx.fillStyle = INK_COLOR;
-  for (let x = -offset; x < PLAYFIELD.width + tile; x += tile) {
+  for (let x = startTileX; x < safeRightX + tile; x += tile) {
     ctx.fillRect(x, y + 2, 2, 7);
     ctx.save();
     ctx.globalAlpha = 0.25;
@@ -1302,12 +1373,16 @@ export function drawLethalRooftopsLayer(
     ctx.restore();
   }
 
-  // Portrait lower bleed: continuous scrolling building façade columns & dusk/night windows
+  // Lower bleed: continuous scrolling rooftop façade columns & dusk/night windows
   if (safeBottomY > PLAYFIELD.height) {
     const facadeTopY = PLAYFIELD.height;
     const facadeH = safeBottomY - facadeTopY;
     const bayWidth = 192;
-    const bayOffset = ((distancePx % bayWidth) + bayWidth) % bayWidth;
+    const { firstIndex: firstBayK, firstTileX: startBx } = computeTileStart(
+      safeLeftX,
+      distancePx,
+      bayWidth,
+    );
 
     const fromWindowGlow = PHASE_WINDOW_GLOW[palette.fromPhase];
     const toWindowGlow = PHASE_WINDOW_GLOW[palette.toPhase];
@@ -1319,14 +1394,14 @@ export function drawLethalRooftopsLayer(
     ctx.save();
     ctx.fillStyle = INK_COLOR;
     ctx.globalAlpha = 0.35;
-    ctx.fillRect(0, facadeTopY - 2, PLAYFIELD.width, 3);
+    ctx.fillRect(safeLeftX, facadeTopY - 2, totalW, 3);
     for (let ledgeY = facadeTopY + 176; ledgeY < safeBottomY; ledgeY += 176) {
-      ctx.fillRect(0, ledgeY, PLAYFIELD.width, 3);
+      ctx.fillRect(safeLeftX, ledgeY, totalW, 3);
     }
     ctx.restore();
 
-    let bayIndex = Math.floor(distancePx / bayWidth);
-    for (let bx = -bayOffset; bx < PLAYFIELD.width + bayWidth; bx += bayWidth) {
+    let bayIndex = Math.floor(distancePx / bayWidth) + firstBayK;
+    for (let bx = startBx; bx < safeRightX + bayWidth; bx += bayWidth) {
       ctx.save();
       ctx.fillStyle = INK_COLOR;
       ctx.globalAlpha = 0.45;

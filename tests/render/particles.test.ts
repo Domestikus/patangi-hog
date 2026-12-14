@@ -16,8 +16,8 @@ describe('ParticlePool', () => {
     expect(pool.getActiveParticleCount()).toBe(MAX_PARTICLES);
 
     pool.spawnMultiSliceBurst(400, 180, 3);
-    pool.spawnTapPuff(240, 225);
-    pool.spawnGameOverBurst(240, 480, 'rooftops');
+    pool.spawnTapPuff(165, 225);
+    pool.spawnGameOverBurst(165, 480, 'rooftops');
     expect(pool.getActiveParticleCount()).toBeLessThanOrEqual(MAX_PARTICLES);
   });
 
@@ -26,7 +26,7 @@ describe('ParticlePool', () => {
 
     pool.spawnSliceBurst(300, 200, 2);
     pool.spawnMultiSliceBurst(300, 200, 3);
-    pool.spawnTapPuff(240, 225);
+    pool.spawnTapPuff(165, 225);
 
     expect(pool.getActiveParticleCount()).toBeGreaterThan(0);
     const initialCallouts = pool.getActiveCallouts().map((c) => c.text);
@@ -46,7 +46,7 @@ describe('ParticlePool', () => {
     const pool = createParticlePool();
     pool.spawnSliceBurst(300, 200, 1);
     pool.spawnMultiSliceBurst(300, 200, 2);
-    pool.spawnGameOverBurst(240, 225, 'thunder_cloud');
+    pool.spawnGameOverBurst(165, 225, 'thunder_cloud');
 
     expect(pool.getActiveParticleCount()).toBeGreaterThan(0);
     expect(pool.getActiveCallouts().length).toBeGreaterThan(0);
@@ -107,18 +107,18 @@ describe('GameRenderer DPR & Hitbox overlay seam', () => {
     return { canvas: canvas as unknown as HTMLCanvasElement, ops };
   }
 
-  it('clamps backing store DPR to at most 2 on resize(960, 540, 3)', () => {
+  it('clamps backing store DPR to at most 2 on resize(720, 540, 3)', () => {
     const { canvas } = createMockCanvas();
     const renderer = createGameRenderer(canvas);
-    renderer.resize(960, 540, 3);
-    expect(canvas.width).toBe(1920);
+    renderer.resize(720, 540, 3);
+    expect(canvas.width).toBe(1440);
     expect(canvas.height).toBe(1080);
   });
 
   it('renders HITBOX (H) badge and HUD during PLAYING when showHitboxes is enabled', () => {
     const { canvas, ops } = createMockCanvas();
     const renderer = createGameRenderer(canvas);
-    renderer.resize(960, 540, 1);
+    renderer.resize(720, 540, 1);
     const state = createRunState(42);
     renderer.ingestEvents(state, [
       { type: 'SLICE', kiteId: 1, x: 320, y: 200, streakCount: 2, multiplier: 2, pointsAwarded: 200 },
