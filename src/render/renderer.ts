@@ -4,6 +4,7 @@ import { sampleSlingPolyline } from '../core/rig';
 import type { RunEvent, RunState, SkyPhase } from '../core/types';
 import { clamp, getBlendedPalette } from './palette';
 import { createParticlePool } from './particles';
+import { computeViewportLayout, type ViewportLayout } from './viewport';
 import {
   createSpriteCaches,
   drawFarRooftopsLayer,
@@ -27,6 +28,7 @@ export interface RenderOptions {
 }
 
 export interface GameRenderer {
+  resize(layout: ViewportLayout, dpr: number, safeTopPx?: number): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   ingestEvents(state: RunState, events: readonly RunEvent[]): void;
   resetVisualState(): void;
@@ -90,11 +92,87 @@ function drawRoundedPill(
   }
 }
 
+interface HudMetrics {
+  scoreX: number;
+  scoreY: number;
+  scoreFontPx: number;
+  bestY: number;
+  streakCenterX: number;
+  streakY: number;
+  streakW: number;
+  streakH: number;
+  bannerCenterX: number;
+  bannerY: number;
+  hitboxX: number;
+  hitboxY: number;
+  hitboxW: number;
+  hitboxH: number;
+}
+
+function resolveHudMetrics(
+  state: RunState,
+  layout: ViewportLayout,
+  safeTopPx: number,
+): HudMetrics {
+  const hasStreak = state.score.streakCount >= 1 && state.score.streakTimer > 0;
+  if (layout.mode === 'portrait') {
+    const hudTop = safeTopPx + 12;
+    const upperBleedBottom = Math.max(hudTop + 44, layout.offsetY - 8);
+    const bleedRoom = upperBleedBottom - hudTop;
+    const compactVertical = bleedRoom < 88;
+    const streakY = compactVertical ? hudTop : Math.min(hudTop + 58, upperBleedBottom - 34);
+    const bannerY = hasStreak
+      ? Math.min(streakY + 36, Math.max(hudTop, upperBleedBottom - 20))
+      : compactVertical
+        ? Math.max(hudTop, upperBleedBottom - 20)
+        : Math.min(hudTop + 58, Math.max(hudTop, upperBleedBottom - 20));
+    const hitboxW = 94;
+    const hitboxH = 24;
+    const hitboxBelowMute = hudTop + 50 + hitboxH <= upperBleedBottom;
+    return {
+      scoreX: 16,
+      scoreY: hudTop,
+      scoreFontPx: 30,
+      bestY: hudTop + 34,
+      streakCenterX: layout.canvasCssW * 0.5,
+      streakY,
+      streakW: 136,
+      streakH: 30,
+      bannerCenterX: layout.canvasCssW * 0.5,
+      bannerY,
+      hitboxX: hitboxBelowMute
+        ? layout.canvasCssW - hitboxW - 14
+        : Math.max(16, layout.canvasCssW - hitboxW - 122),
+      hitboxY: hitboxBelowMute ? hudTop + 50 : hudTop + 10,
+      hitboxW,
+      hitboxH,
+    };
+  }
+
+  return {
+    scoreX: 20,
+    scoreY: 14,
+    scoreFontPx: 32,
+    bestY: 48,
+    streakCenterX: PLAYFIELD.width * 0.5,
+    streakY: 14,
+    streakW: 148,
+    streakH: 30,
+    bannerCenterX: PLAYFIELD.width * 0.5,
+    bannerY: hasStreak ? 54 : 18,
+    hitboxX: PLAYFIELD.width - 98 - 16,
+    hitboxY: 14,
+    hitboxW: 98,
+    hitboxH: 24,
+  };
+}
+
 function drawHudLayer(
   ctx: CanvasRenderingContext2D,
   state: RunState,
   options: RenderOptions,
   phaseBanner: PhaseBannerState | null,
+  metrics: HudMetrics,
 ): void {
   if (options.screen !== 'PLAYING') {
     return;
@@ -108,35 +186,33 @@ function drawHudLayer(
   ctx.textBaseline = 'top';
 
   const scoreText = `${score.totalScore}`;
-  ctx.font = '800 32px "Bricolage Grotesque", system-ui, sans-serif';
+  ctx.font = `800 ${metrics.scoreFontPx}px "Bricolage Grotesque", system-ui, sans-serif`;
   ctx.fillStyle = INK_COLOR;
-  ctx.fillText(scoreText, 22, 16);
+  ctx.fillText(scoreText, metrics.scoreX + 2, metrics.scoreY + 2);
   ctx.strokeStyle = INK_COLOR;
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
-  ctx.strokeText(scoreText, 20, 14);
+  ctx.strokeText(scoreText, metrics.scoreX, metrics.scoreY);
   ctx.fillStyle = '#F9FAFB';
-  ctx.fillText(scoreText, 20, 14);
+  ctx.fillText(scoreText, metrics.scoreX, metrics.scoreY);
 
   const bestValue = Math.max(options.bestScore, score.totalScore);
   const bestText = `BEST ${bestValue}`;
   ctx.font = '700 13px "Bricolage Grotesque", system-ui, sans-serif';
-  ctx.strokeText(bestText, 20, 48);
+  ctx.strokeText(bestText, metrics.scoreX, metrics.bestY);
   ctx.fillStyle = '#FFD22E';
-  ctx.fillText(bestText, 20, 48);
+  ctx.fillText(bestText, metrics.scoreX, metrics.bestY);
   ctx.restore();
 
   // Top-center: 1x-5x Slice Streak pill with depleting 6.0 s bar
   if (score.streakCount >= 1 && score.streakTimer > 0) {
     const multiplier = Math.min(SCORING.maxStreakMultiplier, score.streakCount);
     const ratio = clamp01(score.streakTimer / SCORING.streakWindowSec);
-    const pillW = 148;
-    const pillH = 30;
-    const pillX = (PLAYFIELD.width - pillW) * 0.5;
-    const pillY = 14;
+    const pillX = metrics.streakCenterX - metrics.streakW * 0.5;
+    const pillY = metrics.streakY;
 
     ctx.save();
-    drawRoundedPill(ctx, pillX, pillY, pillW, pillH, 10);
+    drawRoundedPill(ctx, pillX, pillY, metrics.streakW, metrics.streakH, 10);
     ctx.fillStyle = 'rgba(24, 20, 37, 0.85)';
     ctx.fill();
     ctx.strokeStyle = '#FFD22E';
@@ -147,10 +223,10 @@ function drawHudLayer(
     ctx.fillStyle = '#FFD22E';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${multiplier}× STREAK`, PLAYFIELD.width * 0.5, pillY + 11);
+    ctx.fillText(`${multiplier}× STREAK`, metrics.streakCenterX, pillY + 11);
 
     // Depleting 6.0 s bar
-    const barW = pillW - 20;
+    const barW = metrics.streakW - 20;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.fillRect(pillX + 10, pillY + 21, barW, 4);
     ctx.fillStyle = multiplier >= 4 ? '#38BDF8' : '#FFD22E';
@@ -161,30 +237,25 @@ function drawHudLayer(
   // Top-center: 2.0 s Sky Phase banner
   if (phaseBanner && phaseBanner.timer > 0) {
     const alpha = phaseBanner.timer < 0.35 ? clamp01(phaseBanner.timer / 0.35) : 1;
-    const bannerY = score.streakCount >= 1 && score.streakTimer > 0 ? 54 : 18;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.font = '800 18px "Bricolage Grotesque", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = INK_COLOR;
-    ctx.fillText(phaseBanner.label, PLAYFIELD.width * 0.5 + 2, bannerY + 2);
+    ctx.fillText(phaseBanner.label, metrics.bannerCenterX + 2, metrics.bannerY + 2);
     ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = 3;
-    ctx.strokeText(phaseBanner.label, PLAYFIELD.width * 0.5, bannerY);
+    ctx.strokeText(phaseBanner.label, metrics.bannerCenterX, metrics.bannerY);
     ctx.fillStyle = '#D8F8FF';
-    ctx.fillText(phaseBanner.label, PLAYFIELD.width * 0.5, bannerY);
+    ctx.fillText(phaseBanner.label, metrics.bannerCenterX, metrics.bannerY);
     ctx.restore();
   }
 
   // Top-right conditional HITBOX (H) badge
   if (options.showHitboxes) {
-    const badgeW = 98;
-    const badgeH = 24;
-    const badgeX = PLAYFIELD.width - badgeW - 16;
-    const badgeY = 14;
     ctx.save();
-    drawRoundedPill(ctx, badgeX, badgeY, badgeW, badgeH, 6);
+    drawRoundedPill(ctx, metrics.hitboxX, metrics.hitboxY, metrics.hitboxW, metrics.hitboxH, 6);
     ctx.fillStyle = 'rgba(24, 20, 37, 0.88)';
     ctx.fill();
     ctx.strokeStyle = '#38BDF8';
@@ -195,7 +266,11 @@ function drawHudLayer(
     ctx.fillStyle = '#38BDF8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('HITBOX (H)', badgeX + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
+    ctx.fillText(
+      'HITBOX (H)',
+      metrics.hitboxX + metrics.hitboxW * 0.5,
+      metrics.hitboxY + metrics.hitboxH * 0.5 + 0.5,
+    );
     ctx.restore();
   }
 }
@@ -277,6 +352,9 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
   const caches: SpriteCaches = createSpriteCaches(renderingCtx);
   const particlePool = createParticlePool();
 
+  let currentLayout: ViewportLayout = computeViewportLayout(PLAYFIELD.width, PLAYFIELD.height);
+  let currentDpr = 1;
+  let currentSafeTopPx = 0;
   let visualTimeSec = 0;
   let nudgeTimer = 0;
   let freezeTimer = 0;
@@ -284,10 +362,22 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
   let phaseBanner: PhaseBannerState | null = null;
 
   return {
-    resize(cssWidth, cssHeight, dpr) {
+    resize(layoutOrWidth: ViewportLayout | number, dprOrHeight: number, safeTopOrDpr = 0) {
+      const layout =
+        typeof layoutOrWidth === 'number'
+          ? computeViewportLayout(layoutOrWidth, dprOrHeight)
+          : layoutOrWidth;
+      const dpr = typeof layoutOrWidth === 'number' ? safeTopOrDpr : dprOrHeight;
+      const safeTopPx = typeof layoutOrWidth === 'number' ? 0 : safeTopOrDpr;
+
       const clampedDpr = Math.min(Math.max(dpr || 1, 1), 2);
-      const safeW = Math.max(1, cssWidth);
-      const safeH = Math.max(1, cssHeight);
+      const safeW = Math.max(1, layout.canvasCssW);
+      const safeH = Math.max(1, layout.canvasCssH);
+
+      currentLayout = layout;
+      currentDpr = clampedDpr;
+      currentSafeTopPx = Number.isFinite(safeTopPx) ? Math.max(0, safeTopPx) : 0;
+
       canvas.width = Math.round(safeW * clampedDpr);
       canvas.height = Math.round(safeH * clampedDpr);
       if (canvas.style) {
@@ -361,14 +451,27 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
       renderingCtx.fillStyle = SURROUND_BG;
       renderingCtx.fillRect(0, 0, backingW, backingH);
 
-      const scale = Math.min(backingW / PLAYFIELD.width, backingH / PLAYFIELD.height);
-      const offsetX = (backingW - PLAYFIELD.width * scale) * 0.5;
-      const offsetY = (backingH - PLAYFIELD.height * scale) * 0.5;
+      const isPortrait = currentLayout.mode === 'portrait';
+      const worldScale = isPortrait
+        ? currentLayout.scale * currentDpr
+        : Math.min(backingW / PLAYFIELD.width, backingH / PLAYFIELD.height);
+      const worldOffsetX = isPortrait
+        ? currentLayout.offsetX * currentDpr
+        : (backingW - PLAYFIELD.width * worldScale) * 0.5;
+      const worldOffsetY = isPortrait
+        ? currentLayout.offsetY * currentDpr
+        : (backingH - PLAYFIELD.height * worldScale) * 0.5;
+      const topY = isPortrait ? -currentLayout.topBleedWorld : 0;
+      const bottomY = isPortrait ? PLAYFIELD.height + currentLayout.bottomBleedWorld : PLAYFIELD.height;
+      const skyTopY = isPortrait ? topY - 12 : 0;
+      const skyBottomY = isPortrait ? bottomY + 12 : PLAYFIELD.height;
+      const rooftopsBottomY = isPortrait ? bottomY + 12 : PLAYFIELD.height;
 
-      renderingCtx.translate(offsetX, offsetY);
-      renderingCtx.scale(scale, scale);
+      renderingCtx.save();
+      renderingCtx.translate(worldOffsetX, worldOffsetY);
+      renderingCtx.scale(worldScale, worldScale);
       renderingCtx.beginPath();
-      renderingCtx.rect(0, 0, PLAYFIELD.width, PLAYFIELD.height);
+      renderingCtx.rect(0, topY, PLAYFIELD.width, bottomY - topY);
       renderingCtx.clip();
 
       // Screen nudge (70 ms 2 px on Slice) + decaying shake (250 ms 6 px on Game Over)
@@ -383,7 +486,15 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
 
       // Strict 11-layer painter's order (SPEC.md §7.3)
       // Layer 1: Sky Phase gradient + celestial body/stars/clouds + paper-grain tile
-      drawSkyLayer(renderingCtx, palette, caches, visualTimeSec, state.distancePx);
+      drawSkyLayer(
+        renderingCtx,
+        palette,
+        caches,
+        visualTimeSec,
+        state.distancePx,
+        skyTopY,
+        skyBottomY,
+      );
       // Layer 2: Far Rooftops (0.18x) + ambient background festival kites
       drawFarRooftopsLayer(renderingCtx, palette, caches, visualTimeSec, state.distancePx);
       // Layer 3: Mid Rooftops (0.45x) + fluttering pennants + NEON_NIGHT lantern windows
@@ -405,7 +516,7 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
       // Layer 8: Player Rig (Sling -> Pygmy Hog -> Player Kite)
       drawPlayerRigLayer(renderingCtx, state, visualTimeSec, palette.nightAmount);
       // Layer 9: Foreground lethal Rooftops parapet (1.0x, y = 480)
-      drawLethalRooftopsLayer(renderingCtx, palette, state.distancePx);
+      drawLethalRooftopsLayer(renderingCtx, palette, state.distancePx, rooftopsBottomY);
       // Layer 10: Pooled particle FX (<= 80) + floating callouts
       drawParticlesAndCalloutsLayer(
         renderingCtx,
@@ -416,14 +527,25 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
       if (options.showHitboxes) {
         drawHitboxOverlay(renderingCtx, state);
       }
-      drawHudLayer(renderingCtx, state, options, phaseBanner);
+      const hudMetrics = resolveHudMetrics(state, currentLayout, currentSafeTopPx);
+      if (!isPortrait) {
+        drawHudLayer(renderingCtx, state, options, phaseBanner, hudMetrics);
+      }
+      renderingCtx.restore();
 
-      // Attract-mode fade overlay
+      if (isPortrait) {
+        renderingCtx.save();
+        renderingCtx.scale(currentDpr, currentDpr);
+        drawHudLayer(renderingCtx, state, options, phaseBanner, hudMetrics);
+        renderingCtx.restore();
+      }
+
+      // Attract-mode fade overlay across full backing canvas
       if (options.attractFadeAlpha > 0) {
         renderingCtx.save();
         renderingCtx.globalAlpha = clamp01(options.attractFadeAlpha);
         renderingCtx.fillStyle = SURROUND_BG;
-        renderingCtx.fillRect(0, 0, PLAYFIELD.width, PLAYFIELD.height);
+        renderingCtx.fillRect(0, 0, backingW, backingH);
         renderingCtx.restore();
       }
 

@@ -102,7 +102,7 @@ describe('getBlendedPalette', () => {
 describe('src/render static craft guardrails', () => {
   it('forbids any occurrence of shadowBlur across all files in src/render/', () => {
     const renderFiles = collectTsFiles(RENDER_DIR);
-    expect(renderFiles.length).toBe(4);
+    expect(renderFiles.length).toBe(5);
 
     for (const filePath of renderFiles) {
       const content = readFileSync(filePath, 'utf8');
