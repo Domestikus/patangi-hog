@@ -7,13 +7,14 @@ import type {
   SkyPhase,
   ThunderCloud,
 } from '../core/types';
-import { clamp, SKY_PHASE_PALETTES, type ResolvedPalette } from './palette';
+import { clamp, lerpHexColor, SKY_PHASE_PALETTES, type ResolvedPalette } from './palette';
 import type { FloatingCallout, Particle } from './particles';
 
 const INK_COLOR = '#181425';
 const ROOFTOP_STRIP_WIDTH = 960;
 const FAR_STRIP_HEIGHT = 240;
 const MID_STRIP_HEIGHT = 280;
+const WIDE_FADE_MIN_ALPHA = 0.005;
 
 export type PygmyHogExpression = 'cruise' | 'wind-rush' | 'tuck' | 'panicked' | 'dizzy';
 
@@ -226,6 +227,33 @@ function resolveHorizontalSpan(
   const safeLeftX = Math.min(0, leftX);
   const safeRightX = Math.max(PLAYFIELD.width, rightX);
   return { safeLeftX, safeRightX, totalW: safeRightX - safeLeftX };
+}
+
+/**
+ * Computes wide-viewport entry/exit alpha so entities fade smoothly across x = 720 and x = 0.
+ */
+export function computeWideEdgeFade(
+  x: number,
+  halfSpan: number = 0,
+  enterFadeSpan: number = 36,
+  exitFadeSpan: number = 64,
+): number {
+  const enterAlpha = clamp((PLAYFIELD.width - (x - halfSpan)) / Math.max(1, enterFadeSpan), 0, 1);
+  const exitAlpha = clamp((x + halfSpan + 48) / Math.max(1, exitFadeSpan), 0, 1);
+  return Math.min(enterAlpha, exitAlpha);
+}
+
+function resolveWideFadeAlpha(
+  wideEdgeFade: boolean,
+  x: number,
+  halfSpan: number = 0,
+  enterFadeSpan: number = 36,
+): number | null {
+  if (!wideEdgeFade) {
+    return 1;
+  }
+  const alpha = computeWideEdgeFade(x, halfSpan, enterFadeSpan);
+  return alpha <= WIDE_FADE_MIN_ALPHA ? null : alpha;
 }
 
 function computeTileStart(
@@ -549,7 +577,10 @@ export function drawWindCeilingLayer(
   rig: RigState,
   palette: ResolvedPalette,
   distancePx: number,
+  leftX: number = 0,
+  rightX: number = PLAYFIELD.width,
 ): void {
+  const { safeLeftX, safeRightX, totalW } = resolveHorizontalSpan(leftX, rightX);
   const nearWindCeiling = rig.kiteY <= PHYSICS.windCeilingY + 8;
   const windCeilingProximity = nearWindCeiling
     ? clamp(1 - (rig.kiteY - PHYSICS.windCeilingY) / 8, 0.35, 1)
@@ -558,13 +589,15 @@ export function drawWindCeilingLayer(
   ctx.save();
   ctx.lineCap = 'round';
   const scroll = distancePx * 0.9;
+  const streakCount = Math.max(10, Math.ceil((totalW + 120) / 118));
+  const streakWrapW = streakCount * 118;
 
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < streakCount; i++) {
     const len = 46 + (i % 3) * 26;
-    const x =
-      (((i * 118 + 30 - scroll) % (PLAYFIELD.width + 120)) + PLAYFIELD.width + 120) %
-        (PLAYFIELD.width + 120) -
-      60;
+    const x = wrapHorizontalScrollX(i, 118, 30, scroll, safeLeftX, streakWrapW, 60);
+    if (x + len < safeLeftX - 4 || x > safeRightX + 4) {
+      continue;
+    }
     const y = 6 + (i % 5) * 6.5;
     const distToKite = Math.abs(x + len * 0.5 - rig.kiteX);
     const localBoost =
@@ -579,6 +612,70 @@ export function drawWindCeilingLayer(
     ctx.moveTo(x, y);
     ctx.lineTo(x + len, y);
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  const clampedAlpha = Number(clamp(alpha, 0, 1).toFixed(4));
+  return `rgba(${r}, ${g}, ${b}, ${clampedAlpha})`;
+}
+
+function fillHorizontalWingHaze(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  topY: number,
+  height: number,
+  stops: ReadonlyArray<readonly [number, string]>,
+): void {
+  const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+  for (const [offset, color] of stops) {
+    grad.addColorStop(offset, color);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(x0, topY, x1 - x0, height);
+}
+
+/**
+ * Soft phase-matched atmospheric mist gradients over wide-viewport side wings.
+ */
+export function drawWideWingHazeLayer(
+  ctx: CanvasRenderingContext2D,
+  palette: ResolvedPalette,
+  leftX: number,
+  rightX: number,
+  topY: number,
+  bottomY: number,
+): void {
+  const spanH = bottomY - topY;
+  if (spanH <= 0) {
+    return;
+  }
+  const hazeHex = lerpHexColor(palette.skyMid, '#0B1026', palette.nightAmount);
+  const edgeAlpha = 0.36 + palette.nightAmount * 0.14;
+  const outerColor = hexToRgba(hazeHex, edgeAlpha);
+  const midColor = hexToRgba(hazeHex, edgeAlpha * 0.3);
+  const innerColor = hexToRgba(hazeHex, 0);
+
+  ctx.save();
+  if (leftX < -0.5) {
+    fillHorizontalWingHaze(ctx, leftX, 40, topY, spanH, [
+      [0, outerColor],
+      [0.65, midColor],
+      [1, innerColor],
+    ]);
+  }
+  if (rightX > PLAYFIELD.width + 0.5) {
+    fillHorizontalWingHaze(ctx, PLAYFIELD.width - 40, rightX, topY, spanH, [
+      [0, innerColor],
+      [0.35, midColor],
+      [1, outerColor],
+    ]);
   }
   ctx.restore();
 }
@@ -746,9 +843,15 @@ export function drawSeveredKitesLayer(
   ctx: CanvasRenderingContext2D,
   rivalKites: readonly RivalKite[],
   nightAmount: number,
+  wideEdgeFade: boolean = false,
 ): void {
   for (const kite of rivalKites) {
     if (kite.lifecycle !== 'SEVERED') {
+      continue;
+    }
+
+    const edgeAlpha = resolveWideFadeAlpha(wideEdgeFade, kite.headX, 24);
+    if (edgeAlpha === null) {
       continue;
     }
 
@@ -756,7 +859,7 @@ export function drawSeveredKitesLayer(
     if (kite.snapPoint && kite.severedTime < 0.45) {
       const fade = clamp(1 - kite.severedTime / 0.45, 0, 1);
       ctx.save();
-      ctx.globalAlpha = 0.85 * fade;
+      ctx.globalAlpha = 0.85 * fade * edgeAlpha;
       ctx.strokeStyle = INK_COLOR;
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -775,7 +878,7 @@ export function drawSeveredKitesLayer(
 
     // Severed Kite (0.62 alpha, +180°/s tumble, 28 px whipping upper Manja)
     ctx.save();
-    ctx.globalAlpha = 0.62;
+    ctx.globalAlpha = 0.62 * edgeAlpha;
     ctx.translate(kite.headX, kite.headY);
     ctx.rotate(kite.severedRotation);
 
@@ -805,6 +908,7 @@ function drawManjaSegment(
   ctx: CanvasRenderingContext2D,
   kite: RivalKite,
   visualTimeSec: number,
+  edgeAlpha: number = 1,
 ): void {
   const x0 = kite.headX;
   const y0 = kite.headY;
@@ -822,6 +926,7 @@ function drawManjaSegment(
   const ny = ux;
 
   ctx.save();
+  ctx.globalAlpha *= edgeAlpha;
   ctx.lineCap = 'round';
 
   if (kite.kind === 'HAZARD') {
@@ -890,6 +995,7 @@ function drawLaunchTelegraph(
   ctx: CanvasRenderingContext2D,
   kite: RivalKite,
   visualTimeSec: number,
+  edgeAlpha: number = 1,
 ): void {
   if (kite.anchorX > PLAYFIELD.width + 12) {
     return;
@@ -903,7 +1009,7 @@ function drawLaunchTelegraph(
   ctx.save();
   // 36 px dashed trace
   ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.45 + pulse * 0.45;
+  ctx.globalAlpha = (0.45 + pulse * 0.45) * edgeAlpha;
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
@@ -929,7 +1035,7 @@ function drawLaunchTelegraph(
   ctx.stroke();
 
   // 10 px peeking kite nose
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = edgeAlpha;
   ctx.fillStyle = bodyColor;
   ctx.strokeStyle = INK_COLOR;
   ctx.lineWidth = 2;
@@ -950,12 +1056,19 @@ export function drawManjasAndTelegraphsLayer(
   ctx: CanvasRenderingContext2D,
   rivalKites: readonly RivalKite[],
   visualTimeSec: number,
+  wideEdgeFade: boolean = false,
 ): void {
   for (const kite of rivalKites) {
     if (kite.lifecycle === 'TELEGRAPH') {
-      drawLaunchTelegraph(ctx, kite, visualTimeSec);
+      const edgeAlpha = resolveWideFadeAlpha(wideEdgeFade, kite.anchorX, 0, 24);
+      if (edgeAlpha !== null) {
+        drawLaunchTelegraph(ctx, kite, visualTimeSec, edgeAlpha);
+      }
     } else if (kite.lifecycle === 'ASCENDING' || kite.lifecycle === 'ALOFT') {
-      drawManjaSegment(ctx, kite, visualTimeSec);
+      const edgeAlpha = resolveWideFadeAlpha(wideEdgeFade, kite.headX, 24);
+      if (edgeAlpha !== null) {
+        drawManjaSegment(ctx, kite, visualTimeSec, edgeAlpha);
+      }
     }
   }
 }
@@ -964,13 +1077,14 @@ function drawThunderCloud(
   ctx: CanvasRenderingContext2D,
   cloud: ThunderCloud,
   visualTimeSec: number,
+  edgeAlpha: number = 1,
 ): void {
   const { x, y, halfLength, radius } = cloud;
 
   ctx.save();
   // 12% opacity diagonal rain streaks beneath cloud
   ctx.strokeStyle = '#CFE8FF';
-  ctx.globalAlpha = 0.12;
+  ctx.globalAlpha = 0.12 * edgeAlpha;
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   const rainShift = (visualTimeSec * 110) % 24;
@@ -980,7 +1094,7 @@ function drawThunderCloud(
     ctx.lineTo(rx - 8, ry0 + 26);
   }
   ctx.stroke();
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = edgeAlpha;
 
   // Bold-outlined 104x48 Thunder Cloud puffs (#2E344B / #1C2033)
   ctx.fillStyle = '#2E344B';
@@ -1031,12 +1145,18 @@ export function drawRivalKitesAndCloudsLayer(
   thunderClouds: readonly ThunderCloud[],
   visualTimeSec: number,
   nightAmount: number,
+  wideEdgeFade: boolean = false,
 ): void {
   for (const kite of rivalKites) {
     if (kite.lifecycle !== 'ASCENDING' && kite.lifecycle !== 'ALOFT') {
       continue;
     }
+    const edgeAlpha = resolveWideFadeAlpha(wideEdgeFade, kite.headX, 24);
+    if (edgeAlpha === null) {
+      continue;
+    }
     ctx.save();
+    ctx.globalAlpha *= edgeAlpha;
     ctx.translate(kite.headX, kite.headY);
     const tilt = kite.kind === 'HAZARD' ? -0.18 : 0.16;
     ctx.rotate(tilt);
@@ -1069,7 +1189,10 @@ export function drawRivalKitesAndCloudsLayer(
   }
 
   for (const cloud of thunderClouds) {
-    drawThunderCloud(ctx, cloud, visualTimeSec);
+    const edgeAlpha = resolveWideFadeAlpha(wideEdgeFade, cloud.x, 52, 48);
+    if (edgeAlpha !== null) {
+      drawThunderCloud(ctx, cloud, visualTimeSec, edgeAlpha);
+    }
   }
 }
 
