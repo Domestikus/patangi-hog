@@ -16,6 +16,7 @@ import {
   drawRivalKitesAndCloudsLayer,
   drawSeveredKitesLayer,
   drawSkyLayer,
+  drawWideWingHazeLayer,
   drawWindCeilingLayer,
   type SpriteCaches,
 } from './sprites';
@@ -326,20 +327,6 @@ function drawHitboxOverlay(ctx: CanvasRenderingContext2D, state: RunState): void
   ctx.restore();
 }
 
-function withPlayfieldClip(
-  ctx: CanvasRenderingContext2D,
-  topY: number,
-  bottomY: number,
-  drawFn: () => void,
-): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, topY, PLAYFIELD.width, bottomY - topY);
-  ctx.clip();
-  drawFn();
-  ctx.restore();
-}
-
 /**
  * Creates the 100% procedural HTML5 Canvas 2D Neo-Patang Arcade renderer.
  */
@@ -510,20 +497,22 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
         bleedRightX,
       );
 
-      // Layers 4, 5, 6, 7, 8: Active Playable Lane clipped strictly to [0, 720] x [topY, bottomY]
-      withPlayfieldClip(renderingCtx, topY, bottomY, () => {
-        drawWindCeilingLayer(renderingCtx, state.rig, palette, state.distancePx);
-        drawSeveredKitesLayer(renderingCtx, state.rivalKites, palette.nightAmount);
-        drawManjasAndTelegraphsLayer(renderingCtx, state.rivalKites, visualTimeSec);
-        drawRivalKitesAndCloudsLayer(
-          renderingCtx,
-          state.rivalKites,
-          state.thunderClouds,
-          visualTimeSec,
-          palette.nightAmount,
-        );
-        drawPlayerRigLayer(renderingCtx, state, visualTimeSec, palette.nightAmount);
-      });
+      const isWideBleed =
+        currentLayout.leftBleedWorld > 0.5 || currentLayout.rightBleedWorld > 0.5;
+
+      // Layers 4, 5, 6, 7, 8: Active Playable Lane (unclipped horizontally; wide edge fade prevents pop-in)
+      drawWindCeilingLayer(renderingCtx, state.rig, palette, state.distancePx, bleedLeftX, bleedRightX);
+      drawSeveredKitesLayer(renderingCtx, state.rivalKites, palette.nightAmount, isWideBleed);
+      drawManjasAndTelegraphsLayer(renderingCtx, state.rivalKites, visualTimeSec, isWideBleed);
+      drawRivalKitesAndCloudsLayer(
+        renderingCtx,
+        state.rivalKites,
+        state.thunderClouds,
+        visualTimeSec,
+        palette.nightAmount,
+        isWideBleed,
+      );
+      drawPlayerRigLayer(renderingCtx, state, visualTimeSec, palette.nightAmount);
 
       // Layer 9: Full-bleed Foreground lethal Rooftops parapet (1.0x, y = 480)
       drawLethalRooftopsLayer(
@@ -535,42 +524,19 @@ export function createGameRenderer(canvas: HTMLCanvasElement): GameRenderer {
         bleedRightX,
       );
 
-      // Wide-screen lane framing: subtle wing tint + crisp 2 px vertical rails at x = 0 and x = 720
-      if (currentLayout.leftBleedWorld > 0.5 || currentLayout.rightBleedWorld > 0.5) {
-        const spanH = bleedBottomY - bleedTopY;
-        renderingCtx.save();
-        renderingCtx.fillStyle = 'rgba(11, 16, 38, 0.18)';
-        if (bleedLeftX < 0) {
-          renderingCtx.fillRect(bleedLeftX, bleedTopY, -bleedLeftX, spanH);
-        }
-        if (bleedRightX > PLAYFIELD.width) {
-          renderingCtx.fillRect(PLAYFIELD.width, bleedTopY, bleedRightX - PLAYFIELD.width, spanH);
-        }
-
-        renderingCtx.fillStyle = INK_COLOR;
-        renderingCtx.fillRect(-1, bleedTopY, 2, spanH);
-        renderingCtx.fillRect(PLAYFIELD.width - 1, bleedTopY, 2, spanH);
-
-        if (palette.nightAmount > 0.02) {
-          renderingCtx.fillStyle = 'rgba(216, 248, 255, 0.22)';
-          renderingCtx.globalAlpha = palette.nightAmount;
-          renderingCtx.fillRect(1, bleedTopY, 1, spanH);
-          renderingCtx.fillRect(PLAYFIELD.width - 2, bleedTopY, 1, spanH);
-        }
-        renderingCtx.restore();
+      if (isWideBleed) {
+        drawWideWingHazeLayer(renderingCtx, palette, bleedLeftX, bleedRightX, bleedTopY, bleedBottomY);
       }
 
-      // Layer 10 & Hitbox Debug Overlay clipped strictly to [0, 720] x [topY, bottomY]
-      withPlayfieldClip(renderingCtx, topY, bottomY, () => {
-        drawParticlesAndCalloutsLayer(
-          renderingCtx,
-          particlePool.getActiveParticles(),
-          particlePool.getActiveCallouts(),
-        );
-        if (options.showHitboxes) {
-          drawHitboxOverlay(renderingCtx, state);
-        }
-      });
+      // Layer 10 & Hitbox Debug Overlay (unclipped horizontally)
+      drawParticlesAndCalloutsLayer(
+        renderingCtx,
+        particlePool.getActiveParticles(),
+        particlePool.getActiveCallouts(),
+      );
+      if (options.showHitboxes) {
+        drawHitboxOverlay(renderingCtx, state);
+      }
       renderingCtx.restore();
 
       // Layer 11: Minimal In-Run HUD in crisp CSS-pixel viewport space scaled by dpr
