@@ -24,6 +24,9 @@ function makeAloftKite(overrides: Partial<RivalKite> = {}): RivalKite {
     anchorOffsetX,
     manjaAngleRad,
     bobPhase: 0,
+    bobAmplitude: 12,
+    bobFrequency: 0.55,
+    driftSpeedFactor: 1.0,
     telegraphRemaining: 0,
     telegraphDuration: 0,
     ascentElapsed: 0,
@@ -128,6 +131,9 @@ describe('stepRun simulation loop', () => {
           anchorOffsetX,
           manjaAngleRad: angleRad,
           bobPhase: 0,
+          bobAmplitude: 18,
+          bobFrequency: 0.8,
+          driftSpeedFactor: 1.0,
           telegraphRemaining: telegraphDuration,
           telegraphDuration,
           ascentElapsed: 0,
@@ -285,5 +291,55 @@ describe('stepRun simulation loop', () => {
     const res = stepRun(state, { flapPressed: true }, DT);
     expect(res.state.rivalKites.map((k) => k.id)).toEqual([4]);
     expect(res.state.thunderClouds.map((c) => c.id)).toEqual([6]);
+  });
+
+  it('advances non-SEVERED Rival Kites by scrollSpeed * driftSpeedFactor * dt and bobs using per-kite bobAmplitude and bobFrequency', () => {
+    const fastKite = makeAloftKite({
+      id: 10,
+      headX: 500,
+      baseY: 220,
+      bobPhase: 0,
+      bobAmplitude: 20,
+      bobFrequency: 0.85,
+      driftSpeedFactor: 1.08,
+    });
+    const slowKite = makeAloftKite({
+      id: 11,
+      headX: 400,
+      baseY: 220,
+      bobPhase: 0,
+      bobAmplitude: 7,
+      bobFrequency: 0.45,
+      driftSpeedFactor: 0.93,
+    });
+
+    const state: RunState = {
+      ...createRunState(101),
+      runTimeSec: 1.0,
+      scrollSpeed: getScrollSpeed(1.0),
+      rivalKites: [fastKite, slowKite],
+      spawner: {
+        ...createInitialSpawner(),
+        openingSpawned: true,
+        nextFormationTimer: 10,
+      },
+    };
+
+    const res = stepRun(state, { flapPressed: false }, DT);
+    const nextRunTimeSec = 1.0 + DT;
+    const expectedScroll = getScrollSpeed(nextRunTimeSec);
+    const fastOut = res.state.rivalKites.find((k) => k.id === 10)!;
+    const slowOut = res.state.rivalKites.find((k) => k.id === 11)!;
+
+    expect(fastOut.headX).toBeCloseTo(500 - expectedScroll * 1.08 * DT, 6);
+    expect(slowOut.headX).toBeCloseTo(400 - expectedScroll * 0.93 * DT, 6);
+    expect(fastOut.headY).toBeCloseTo(
+      220 + Math.sin(2 * Math.PI * 0.85 * nextRunTimeSec) * 20,
+      6,
+    );
+    expect(slowOut.headY).toBeCloseTo(
+      220 + Math.sin(2 * Math.PI * 0.45 * nextRunTimeSec) * 7,
+      6,
+    );
   });
 });

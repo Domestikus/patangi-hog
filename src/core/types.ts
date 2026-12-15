@@ -15,11 +15,16 @@ export type ArchetypeId =
   | 'double-target-swoop'
   | 'hazard-target-weave'
   | 'split-altitude-pair'
+  | 'high-low-gate'
   | 'hazard-staircase'
   | 'rooftop-ambush'
+  | 'target-feint-weave'
+  | 'cloud-dive-swoop'
   | 'target-sandwich'
   | 'triple-slice-cascade'
   | 'twin-rooftop-stagger';
+
+export type ArchetypeFamily = 'SOLO' | 'PAIR_WEAVE' | 'ROOFTOP' | 'MULTI_CHAIN';
 
 export interface Vec2 {
   x: number;
@@ -55,10 +60,13 @@ export interface RivalKite {
   headX: number;
   headY: number;
   baseY: number;          // target aloft Y (used for fixed anchorOffsetX & bobbing center)
-  anchorX: number;        // rooftop anchor X (scrolls left at scrollSpeed)
+  anchorX: number;        // rooftop anchor X (scrolls left at scrollSpeed * driftSpeedFactor)
   anchorOffsetX: number;  // (rooftopsY - baseY) * tan(manjaAngleRad)
-  manjaAngleRad: number;  // [15°, 24°] in radians
+  manjaAngleRad: number;  // [11°, 27°] in radians
   bobPhase: number;       // [0, 2π)
+  bobAmplitude: number;   // [6, 22] px
+  bobFrequency: number;   // [0.42, 0.92] Hz
+  driftSpeedFactor: number; // [0.92, 1.10] (1.0 on rooftop launchers)
   telegraphRemaining: number;
   telegraphDuration: number;
   ascentElapsed: number;
@@ -99,6 +107,8 @@ export interface SpawnerState {
   lastCorridorCenterY: number;
   lastFormationX: number;
   recentArchetypes: [ArchetypeId | null, ArchetypeId | null];
+  lastFamily: ArchetypeFamily | null;
+  flurryRemaining: number;
   nextEntityId: number;
 }
 
