@@ -1,6 +1,7 @@
 import { OVERDRIVE, PHYSICS, PLAYFIELD, SKY_PHASE_THRESHOLDS } from './constants';
 import { nextRandom, randomRange } from './rng';
 import type {
+  ArchetypeFamily,
   ArchetypeId,
   RivalKite,
   RivalKiteKind,
@@ -40,84 +41,117 @@ const ARCHETYPE_ORDER: readonly ArchetypeId[] = [
   'double-target-swoop',
   'hazard-target-weave',
   'split-altitude-pair',
+  'high-low-gate',
   'hazard-staircase',
   'rooftop-ambush',
+  'target-feint-weave',
+  'cloud-dive-swoop',
   'target-sandwich',
   'triple-slice-cascade',
   'twin-rooftop-stagger',
 ];
 
+const ARCHETYPE_FAMILY: Readonly<Record<ArchetypeId, ArchetypeFamily>> = {
+  'single-hazard': 'SOLO',
+  'single-target': 'SOLO',
+  'double-target-swoop': 'PAIR_WEAVE',
+  'hazard-target-weave': 'PAIR_WEAVE',
+  'split-altitude-pair': 'PAIR_WEAVE',
+  'high-low-gate': 'PAIR_WEAVE',
+  'hazard-staircase': 'PAIR_WEAVE',
+  'cloud-dive-swoop': 'PAIR_WEAVE',
+  'rooftop-ambush': 'ROOFTOP',
+  'twin-rooftop-stagger': 'ROOFTOP',
+  'target-feint-weave': 'MULTI_CHAIN',
+  'target-sandwich': 'MULTI_CHAIN',
+  'triple-slice-cascade': 'MULTI_CHAIN',
+};
+
+const MORNING_ROOFTOP_UNLOCK_SEC = 8;
+
 const PHASE_TUNING: Readonly<Record<SkyPhase, PhaseTuning>> = {
   MORNING: {
-    interFormationGap: [1.3, 1.65],
-    telegraphDuration: 0,
-    ascentDuration: 0,
+    interFormationGap: [1.12, 1.44],
+    telegraphDuration: 0.78,
+    ascentDuration: 0.56,
     cloudCadence: null,
     weights: {
-      'single-hazard': 20,
-      'single-target': 20,
-      'double-target-swoop': 16,
+      'single-hazard': 8,
+      'single-target': 8,
+      'double-target-swoop': 18,
       'hazard-target-weave': 18,
       'split-altitude-pair': 16,
-      'hazard-staircase': 10,
-      'rooftop-ambush': 0,
+      'high-low-gate': 14,
+      'hazard-staircase': 12,
+      'rooftop-ambush': 6,
+      'target-feint-weave': 0,
+      'cloud-dive-swoop': 0,
       'target-sandwich': 0,
       'triple-slice-cascade': 0,
       'twin-rooftop-stagger': 0,
     },
   },
   AFTERNOON: {
-    interFormationGap: [1.1, 1.42],
-    telegraphDuration: 0.68,
-    ascentDuration: 0.52,
-    cloudCadence: [9.0, 13.0],
+    interFormationGap: [0.98, 1.3],
+    telegraphDuration: 0.66,
+    ascentDuration: 0.5,
+    cloudCadence: [8.5, 12.0],
     weights: {
-      'single-hazard': 14,
-      'single-target': 14,
-      'double-target-swoop': 14,
-      'hazard-target-weave': 16,
-      'split-altitude-pair': 14,
-      'hazard-staircase': 14,
-      'rooftop-ambush': 14,
+      'single-hazard': 8,
+      'single-target': 8,
+      'double-target-swoop': 10,
+      'hazard-target-weave': 12,
+      'split-altitude-pair': 11,
+      'high-low-gate': 11,
+      'hazard-staircase': 10,
+      'rooftop-ambush': 10,
+      'target-feint-weave': 10,
+      'cloud-dive-swoop': 10,
       'target-sandwich': 0,
       'triple-slice-cascade': 0,
       'twin-rooftop-stagger': 0,
     },
   },
   GOLDEN_SUNSET: {
-    interFormationGap: [0.9, 1.2],
+    interFormationGap: [0.84, 1.12],
     telegraphDuration: 0.58,
-    ascentDuration: 0.48,
-    cloudCadence: [6.5, 9.5],
+    ascentDuration: 0.46,
+    cloudCadence: [6.2, 9.0],
     weights: {
-      'single-hazard': 9,
-      'single-target': 7,
-      'double-target-swoop': 11,
-      'hazard-target-weave': 13,
-      'split-altitude-pair': 12,
-      'hazard-staircase': 14,
-      'rooftop-ambush': 10,
-      'target-sandwich': 12,
+      'single-hazard': 5,
+      'single-target': 5,
+      'double-target-swoop': 8,
+      'hazard-target-weave': 9,
+      'split-altitude-pair': 9,
+      'high-low-gate': 9,
+      'hazard-staircase': 9,
+      'rooftop-ambush': 9,
+      'target-feint-weave': 9,
+      'cloud-dive-swoop': 8,
+      'target-sandwich': 8,
       'triple-slice-cascade': 6,
       'twin-rooftop-stagger': 6,
     },
   },
   NEON_NIGHT: {
-    interFormationGap: [0.78, 1.04],
+    interFormationGap: [0.74, 0.98],
     telegraphDuration: 0.5,
     ascentDuration: 0.44,
-    cloudCadence: [5.2, 8.0],
+    cloudCadence: [5.0, 7.6],
     weights: {
-      'single-hazard': 7,
-      'single-target': 5,
-      'double-target-swoop': 9,
-      'hazard-target-weave': 12,
-      'split-altitude-pair': 11,
-      'hazard-staircase': 15,
-      'rooftop-ambush': 11,
-      'target-sandwich': 14,
-      'triple-slice-cascade': 8,
-      'twin-rooftop-stagger': 8,
+      'single-hazard': 4,
+      'single-target': 4,
+      'double-target-swoop': 7,
+      'hazard-target-weave': 9,
+      'split-altitude-pair': 9,
+      'high-low-gate': 9,
+      'hazard-staircase': 10,
+      'rooftop-ambush': 9,
+      'target-feint-weave': 10,
+      'cloud-dive-swoop': 8,
+      'target-sandwich': 9,
+      'triple-slice-cascade': 6,
+      'twin-rooftop-stagger': 6,
     },
   },
 };
@@ -139,7 +173,6 @@ const RIVAL_KIND_BOUNDS: Readonly<Record<RivalKiteKind, RivalKindBounds>> = {
   },
 };
 
-const BOB_FREQUENCY_HZ = 0.55;
 const BOB_AMPLITUDE_PX = 12;
 const SPAWN_X = PLAYFIELD.width + 24;
 const CLOUD_SPAWN_X = PLAYFIELD.width + 52;
@@ -147,6 +180,7 @@ const CLOUD_HALF_LENGTH = 28;
 const CLOUD_RADIUS = 24;
 const CLOUD_CONFLICT_HALF_SPAN_X = 140;
 const CLOUD_CONFLICT_DEFER_SEC = 0.35;
+const OFFSCREEN_LEFT_CULL_X = -120;
 const TIMER_EPSILON = 1e-9;
 
 function degToRad(deg: number): number {
@@ -166,11 +200,18 @@ function getOverdriveProgress(runTimeSec: number): number {
 
 function getEffectivePhaseTuning(phase: SkyPhase, runTimeSec: number): PhaseTuning {
   const base = PHASE_TUNING[phase];
+  if (phase === 'MORNING' && runTimeSec < MORNING_ROOFTOP_UNLOCK_SEC) {
+    return {
+      ...base,
+      telegraphDuration: 0,
+      ascentDuration: 0,
+    };
+  }
   if (phase !== 'NEON_NIGHT' || runTimeSec < OVERDRIVE.startSec) {
     return base;
   }
   const overdrive = getOverdriveProgress(runTimeSec);
-  const baseCloud = base.cloudCadence ?? [5.2, 8.0];
+  const baseCloud = base.cloudCadence ?? [5.0, 7.6];
   return {
     interFormationGap: [
       lerp(base.interFormationGap[0], OVERDRIVE.minGap[0], overdrive),
@@ -194,20 +235,67 @@ export function computeManjaOffsetX(y: number, manjaAngleRad: number): number {
   return (PHYSICS.rooftopsY - y) * Math.tan(manjaAngleRad);
 }
 
-export function computeAloftBobY(baseY: number, runTimeSec: number, bobPhase: number): number {
-  return (
-    baseY + Math.sin(2 * Math.PI * BOB_FREQUENCY_HZ * runTimeSec + bobPhase) * BOB_AMPLITUDE_PX
-  );
+export function computeAloftBobY(
+  baseY: number,
+  runTimeSec: number,
+  bobPhase: number,
+  bobAmplitude: number,
+  bobFrequency: number,
+): number {
+  return baseY + Math.sin(2 * Math.PI * bobFrequency * runTimeSec + bobPhase) * bobAmplitude;
+}
+
+function getPaddedKindBounds(kind: RivalKiteKind, bobAmplitude: number): RivalKindBounds {
+  const limits = RIVAL_KIND_BOUNDS[kind];
+  const extraBob = Math.max(0, bobAmplitude - BOB_AMPLITUDE_PX);
+  return {
+    minY: limits.minY + extraBob,
+    maxY: limits.maxY - extraBob,
+    cloudMinY: limits.cloudMinY + extraBob,
+    cloudMaxY: limits.cloudMaxY - extraBob,
+    corridorOffset: limits.corridorOffset,
+  };
 }
 
 function getCorridorCenterY(kind: RivalKiteKind, baseY: number): number {
   return baseY + RIVAL_KIND_BOUNDS[kind].corridorOffset;
 }
 
-function kiteOverlapsCloudZone(headX: number, aloftHeadX: number, cloudX: number): boolean {
+function willPositionsOverlap(
+  kiteX: number,
+  kiteDriftFactor: number,
+  cloudX: number,
+  cloudDriftFactor: number,
+  halfSpan: number,
+): boolean {
+  const initialGap = kiteX - cloudX;
+  if (Math.abs(initialGap) <= halfSpan) {
+    return true;
+  }
+  // Normalize travel distance by scrollSpeed so speed cancels across linear ramps
+  const maxScrollDistance = Math.max(
+    0,
+    Math.min(
+      (kiteX - OFFSCREEN_LEFT_CULL_X) / Math.max(0.01, kiteDriftFactor),
+      (cloudX - OFFSCREEN_LEFT_CULL_X) / Math.max(0.01, cloudDriftFactor),
+    ),
+  );
+  const projectedGap = initialGap - maxScrollDistance * (kiteDriftFactor - cloudDriftFactor);
+  if (Math.abs(projectedGap) <= halfSpan) {
+    return true;
+  }
+  return (initialGap < 0 && projectedGap > 0) || (initialGap > 0 && projectedGap < 0);
+}
+
+function kiteOverlapsCloudZone(
+  headX: number,
+  aloftHeadX: number,
+  driftSpeedFactor: number,
+  cloudX: number,
+): boolean {
   return (
-    Math.abs(headX - cloudX) <= CLOUD_CONFLICT_HALF_SPAN_X ||
-    Math.abs(aloftHeadX - cloudX) <= CLOUD_CONFLICT_HALF_SPAN_X
+    willPositionsOverlap(headX, driftSpeedFactor, cloudX, 1.0, CLOUD_CONFLICT_HALF_SPAN_X) ||
+    willPositionsOverlap(aloftHeadX, driftSpeedFactor, cloudX, 1.0, CLOUD_CONFLICT_HALF_SPAN_X)
   );
 }
 
@@ -215,11 +303,13 @@ function getCloudAdjustedBounds(
   kind: RivalKiteKind,
   headX: number,
   aloftHeadX: number,
+  driftSpeedFactor: number,
   thunderClouds: readonly ThunderCloud[],
+  bobAmplitude: number,
 ): { minY: number; maxY: number } {
-  const limits = RIVAL_KIND_BOUNDS[kind];
+  const limits = getPaddedKindBounds(kind, bobAmplitude);
   for (const cloud of thunderClouds) {
-    if (kiteOverlapsCloudZone(headX, aloftHeadX, cloud.x)) {
+    if (kiteOverlapsCloudZone(headX, aloftHeadX, driftSpeedFactor, cloud.x)) {
       return { minY: limits.cloudMinY, maxY: limits.cloudMaxY };
     }
   }
@@ -232,10 +322,10 @@ function hasCloudConflict(cloudX: number, rivalKites: readonly RivalKite[]): boo
       continue;
     }
     const aloftHeadX = kite.anchorX + kite.anchorOffsetX;
-    if (!kiteOverlapsCloudZone(kite.headX, aloftHeadX, cloudX)) {
+    if (!kiteOverlapsCloudZone(kite.headX, aloftHeadX, kite.driftSpeedFactor, cloudX)) {
       continue;
     }
-    const limits = RIVAL_KIND_BOUNDS[kite.kind];
+    const limits = getPaddedKindBounds(kite.kind, kite.bobAmplitude);
     if (kite.baseY < limits.cloudMinY || kite.baseY > limits.cloudMaxY) {
       return true;
     }
@@ -247,6 +337,8 @@ function pickArchetype(
   rngState: number,
   phase: SkyPhase,
   recentArchetypes: readonly [ArchetypeId | null, ArchetypeId | null],
+  lastFamily: ArchetypeFamily | null,
+  runTimeSec: number,
 ): { archetype: ArchetypeId; nextState: number } {
   const weights = PHASE_TUNING[phase].weights;
   let totalWeight = 0;
@@ -254,6 +346,9 @@ function pickArchetype(
 
   for (const id of ARCHETYPE_ORDER) {
     let weight = weights[id];
+    if (phase === 'MORNING' && id === 'rooftop-ambush' && runTimeSec < MORNING_ROOFTOP_UNLOCK_SEC) {
+      weight = 0;
+    }
     if (weight <= 0) {
       continue;
     }
@@ -261,6 +356,9 @@ function pickArchetype(
       weight = 0;
     } else if (recentArchetypes[1] === id) {
       weight *= 0.35;
+    }
+    if (weight > 0 && ARCHETYPE_FAMILY[id] === lastFamily) {
+      weight *= 0.45;
     }
     if (weight > 0) {
       effectiveWeights.push({ id, weight });
@@ -386,6 +484,21 @@ function generateArchetypeBlueprints(
         nextState: getState(),
       };
     }
+    case 'high-low-gate': {
+      const spacing = scrollSpeed * sample(0.1, 0.18);
+      const targetY = sample(120, 155);
+      const hazardY = sample(325, 370);
+      const targetFirst = sample(0, 1) < 0.5;
+      return {
+        blueprints: buildOrderedPair(
+          targetFirst,
+          { kind: 'TARGET', baseY: targetY },
+          { kind: 'HAZARD', baseY: hazardY },
+          spacing,
+        ),
+        nextState: getState(),
+      };
+    }
     case 'hazard-staircase': {
       const spacing = scrollSpeed * sample(0.72, 0.86);
       const stepUp = sample(0, 1) < 0.5;
@@ -404,7 +517,8 @@ function generateArchetypeBlueprints(
       const pairedAllowed = phase === 'GOLDEN_SUNSET' || phase === 'NEON_NIGHT';
       const isPaired = pairedAllowed && sample(0, 1) >= 0.5;
       if (!isPaired) {
-        const kind: RivalKiteKind = sample(0, 1) < 0.6 ? 'HAZARD' : 'TARGET';
+        const hazardProb = phase === 'MORNING' ? 0.4 : 0.6;
+        const kind: RivalKiteKind = sample(0, 1) < hazardProb ? 'HAZARD' : 'TARGET';
         return {
           blueprints: [
             {
@@ -426,6 +540,30 @@ function generateArchetypeBlueprints(
             baseY: sample(250, 330),
             isRooftopLaunch: true,
           },
+        ],
+        nextState: getState(),
+      };
+    }
+    case 'target-feint-weave': {
+      const leg1 = scrollSpeed * sample(0.58, 0.72);
+      const leg2 = scrollSpeed * sample(0.58, 0.72);
+      return {
+        blueprints: [
+          { kind: 'TARGET', offsetX: 0, baseY: sample(135, 205) },
+          { kind: 'HAZARD', offsetX: leg1, baseY: sample(295, 355) },
+          { kind: 'TARGET', offsetX: leg1 + leg2, baseY: sample(135, 210) },
+        ],
+        nextState: getState(),
+      };
+    }
+    case 'cloud-dive-swoop': {
+      const spacing = scrollSpeed * sample(0.32, 0.44);
+      const baseY1 = sample(175, 205);
+      const baseY2 = clamp(baseY1 + sample(32, 48), 205, 255);
+      return {
+        blueprints: [
+          { kind: 'TARGET', offsetX: 0, baseY: baseY1 },
+          { kind: 'TARGET', offsetX: spacing, baseY: baseY2 },
         ],
         nextState: getState(),
       };
@@ -551,11 +689,26 @@ function buildRivalKite(params: {
   baseY: number;
   manjaAngleRad: number;
   bobPhase: number;
+  bobAmplitude: number;
+  bobFrequency: number;
+  driftSpeedFactor: number;
   runTimeSec: number;
   scrollSpeed: number;
   phase: SkyPhase;
 }): { kite: RivalKite; telegraphEvent?: RunEvent } {
-  const { id, blueprint, baseY, manjaAngleRad, bobPhase, runTimeSec, scrollSpeed, phase } = params;
+  const {
+    id,
+    blueprint,
+    baseY,
+    manjaAngleRad,
+    bobPhase,
+    bobAmplitude,
+    bobFrequency,
+    driftSpeedFactor,
+    runTimeSec,
+    scrollSpeed,
+    phase,
+  } = params;
   const anchorOffsetX = computeManjaOffsetX(baseY, manjaAngleRad);
 
   if (blueprint.isRooftopLaunch) {
@@ -575,6 +728,9 @@ function buildRivalKite(params: {
         anchorOffsetX,
         manjaAngleRad,
         bobPhase,
+        bobAmplitude,
+        bobFrequency,
+        driftSpeedFactor,
         telegraphRemaining,
         telegraphDuration: tuning.telegraphDuration,
         ascentElapsed: 0,
@@ -596,7 +752,7 @@ function buildRivalKite(params: {
 
   const headX = SPAWN_X + blueprint.offsetX;
   const anchorX = headX - anchorOffsetX;
-  const headY = computeAloftBobY(baseY, runTimeSec, bobPhase);
+  const headY = computeAloftBobY(baseY, runTimeSec, bobPhase, bobAmplitude, bobFrequency);
 
   return {
     kite: {
@@ -610,6 +766,9 @@ function buildRivalKite(params: {
       anchorOffsetX,
       manjaAngleRad,
       bobPhase,
+      bobAmplitude,
+      bobFrequency,
+      driftSpeedFactor,
       telegraphRemaining: 0,
       telegraphDuration: 0,
       ascentElapsed: 0,
@@ -690,6 +849,8 @@ export function createInitialSpawner(): SpawnerState {
     lastCorridorCenterY: PLAYFIELD.initialKiteY,
     lastFormationX: PLAYFIELD.width,
     recentArchetypes: [null, null],
+    lastFamily: null,
+    flurryRemaining: 0,
     nextEntityId: 1,
   };
 }
@@ -741,25 +902,61 @@ function emitFormationFromBlueprints(params: {
   const clampedEntryCorridorY = clamp(rawEntryCorridorY, minCorridorY, maxCorridorY);
   const shiftY = clampedEntryCorridorY - rawEntryCorridorY;
 
+  const hasRooftopLaunch = blueprints.some((bp) => bp.isRooftopLaunch);
+  let driftSpeedFactor = 1.0;
+  if (!hasRooftopLaunch) {
+    const driftRes = randomRange(rngState, 0.92, 1.1);
+    rngState = driftRes.nextState;
+    driftSpeedFactor = driftRes.value;
+
+    // Hard Zero-Overtake Clamp against active non-SEVERED Rival Kites ahead of entryX
+    for (const k of rivalKites) {
+      if (k.lifecycle === 'SEVERED' || k.headX <= 0 || k.headX >= entrySpawnX) {
+        continue;
+      }
+      if (driftSpeedFactor <= k.driftSpeedFactor) {
+        continue;
+      }
+      const timeToZero = k.headX / Math.max(1, scrollSpeed * k.driftSpeedFactor);
+      const maxAllowed =
+        k.driftSpeedFactor +
+        Math.max(0, entrySpawnX - k.headX - 120) / Math.max(1, scrollSpeed * timeToZero);
+      driftSpeedFactor = Math.max(0.92, Math.min(driftSpeedFactor, maxAllowed));
+    }
+  }
+
   const spawnedFormationKites: RivalKite[] = [];
   for (let index = 0; index < blueprints.length; index++) {
     const bp = blueprints[index];
     if (!bp) {
       continue;
     }
-    const angleRes = randomRange(rngState, 15, 24);
+    const angleRes = randomRange(rngState, 11, 27);
     rngState = angleRes.nextState;
     const bobRes = randomRange(rngState, 0, Math.PI * 2);
     rngState = bobRes.nextState;
+    const ampRes = randomRange(rngState, 6, 22);
+    rngState = ampRes.nextState;
+    const freqRes = randomRange(rngState, 0.42, 0.92);
+    rngState = freqRes.nextState;
 
     const manjaAngleRad = degToRad(angleRes.value);
-    const limits = RIVAL_KIND_BOUNDS[bp.kind];
+    const bobAmplitude = ampRes.value;
+    const bobFrequency = freqRes.value;
+    const limits = getPaddedKindBounds(bp.kind, bobAmplitude);
     let finalBaseY = clamp(bp.baseY + shiftY, limits.minY, limits.maxY);
 
     // Enforce Invariant #4 (Thunder Cloud non-trap rule) prior to emission
     const provisionalOffsetX = computeManjaOffsetX(finalBaseY, manjaAngleRad);
     const { headX, aloftHeadX } = getBlueprintHeadAndAloftX(bp, provisionalOffsetX);
-    const cloudBounds = getCloudAdjustedBounds(bp.kind, headX, aloftHeadX, thunderClouds);
+    const cloudBounds = getCloudAdjustedBounds(
+      bp.kind,
+      headX,
+      aloftHeadX,
+      driftSpeedFactor,
+      thunderClouds,
+      bobAmplitude,
+    );
     finalBaseY = clamp(finalBaseY, cloudBounds.minY, cloudBounds.maxY);
 
     // Re-verify Invariant #3 on the entry kite within the active bounds intersection
@@ -780,6 +977,9 @@ function emitFormationFromBlueprints(params: {
       baseY: finalBaseY,
       manjaAngleRad,
       bobPhase: bobRes.value,
+      bobAmplitude,
+      bobFrequency,
+      driftSpeedFactor,
       runTimeSec,
       scrollSpeed,
       phase,
@@ -840,6 +1040,8 @@ export function stepSpawner(
   let recentArchetypes: [ArchetypeId | null, ArchetypeId | null] = [
     ...state.spawner.recentArchetypes,
   ];
+  let lastFamily = state.spawner.lastFamily;
+  let flurryRemaining = state.spawner.flurryRemaining;
   let nextEntityId = state.spawner.nextEntityId;
 
   // 1. Seeded Opening Beat (0.85-1.25 s clear runway -> 4-option fair opening pattern)
@@ -878,10 +1080,16 @@ export function stepSpawner(
       openingSpawned = true;
     }
   } else {
-    // 2. Seeded 10-archetype formation loop
+    // 2. Seeded 13-archetype formation loop
     nextFormationTimer -= dt;
     if (nextFormationTimer <= TIMER_EPSILON) {
-      const picked = pickArchetype(rngState, state.skyPhase, recentArchetypes);
+      const picked = pickArchetype(
+        rngState,
+        state.skyPhase,
+        recentArchetypes,
+        lastFamily,
+        state.runTimeSec,
+      );
       rngState = picked.nextState;
 
       const generated = generateArchetypeBlueprints(
@@ -916,9 +1124,25 @@ export function stepSpawner(
       ).interFormationGap;
       const gapRes = randomRange(rngState, minGap, maxGap);
       rngState = gapRes.nextState;
-      nextFormationTimer = emitted.formationSpanSec + gapRes.value;
+
+      let gapScale = 1.0;
+      if (flurryRemaining > 0) {
+        gapScale = 0.78;
+        flurryRemaining -= 1;
+      } else {
+        const paceRes = nextRandom(rngState);
+        rngState = paceRes.nextState;
+        if (paceRes.value < 0.25) {
+          flurryRemaining = 1;
+          gapScale = 0.78;
+        } else if (paceRes.value < 0.5) {
+          gapScale = 1.25;
+        }
+      }
+      nextFormationTimer = emitted.formationSpanSec + gapRes.value * gapScale;
 
       recentArchetypes = [picked.archetype, recentArchetypes[0]];
+      lastFamily = ARCHETYPE_FAMILY[picked.archetype];
     }
   }
 
@@ -958,6 +1182,8 @@ export function stepSpawner(
       lastCorridorCenterY,
       lastFormationX,
       recentArchetypes,
+      lastFamily,
+      flurryRemaining,
       nextEntityId,
     },
     rngState,

@@ -13,7 +13,6 @@ import {
 } from './spawner';
 import type { InputFrame, RivalKite, RunEvent, RunState, StepResult, ThunderCloud } from './types';
 
-const BOB_FREQUENCY_HZ = 0.55;
 const OFFSCREEN_LEFT_CULL_X = -120;
 const SEVERED_MAX_TIME_SEC = 2.5;
 const SEVERED_VX = 55;
@@ -34,7 +33,7 @@ function advanceRivalKite(
     const headX = kite.headX + kite.severedVx * dt;
     const headY = kite.headY + kite.severedVy * dt;
     const severedRotation = kite.severedRotation + SEVERED_ROTATION_SPEED * dt;
-    const anchorX = kite.anchorX - scrollSpeed * dt;
+    const anchorX = kite.anchorX - scrollSpeed * kite.driftSpeedFactor * dt;
 
     if (
       headY < SEVERED_TOP_CULL_Y ||
@@ -54,7 +53,7 @@ function advanceRivalKite(
     };
   }
 
-  const anchorX = kite.anchorX - scrollSpeed * dt;
+  const anchorX = kite.anchorX - scrollSpeed * kite.driftSpeedFactor * dt;
 
   if (kite.lifecycle === 'TELEGRAPH') {
     const telegraphRemaining = kite.telegraphRemaining - dt;
@@ -102,7 +101,7 @@ function advanceRivalKite(
         headX: anchorX + kite.anchorOffsetX,
         headY: kite.baseY,
         ascentElapsed,
-        bobPhase: -2 * Math.PI * BOB_FREQUENCY_HZ * runTimeSec,
+        bobPhase: -2 * Math.PI * kite.bobFrequency * runTimeSec,
       };
     }
 
@@ -120,7 +119,13 @@ function advanceRivalKite(
   if (headX < OFFSCREEN_LEFT_CULL_X) {
     return null;
   }
-  const headY = computeAloftBobY(kite.baseY, runTimeSec, kite.bobPhase);
+  const headY = computeAloftBobY(
+    kite.baseY,
+    runTimeSec,
+    kite.bobPhase,
+    kite.bobAmplitude,
+    kite.bobFrequency,
+  );
 
   return {
     ...kite,

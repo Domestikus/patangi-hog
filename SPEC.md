@@ -388,13 +388,13 @@ Exact ADR-0003 fixed-timestep (`dt = 1/60` s) equations. Must execute in this ex
 
 | Archetype | `MORNING` | `AFTERNOON` | `GOLDEN_SUNSET` | `NEON_NIGHT` |
 | :--- | :---: | :---: | :---: | :---: |
-| `single-hazard` | 10 | 8 | 5 | 4 |
-| `single-target` | 10 | 8 | 5 | 4 |
-| `double-target-swoop` | 16 | 10 | 8 | 7 |
+| `single-hazard` | 8 | 8 | 5 | 4 |
+| `single-target` | 8 | 8 | 5 | 4 |
+| `double-target-swoop` | 18 | 10 | 8 | 7 |
 | `hazard-target-weave` | 18 | 12 | 9 | 9 |
 | `split-altitude-pair` | 16 | 11 | 9 | 9 |
 | `high-low-gate` | 14 | 11 | 9 | 9 |
-| `hazard-staircase` | 10 | 10 | 9 | 10 |
+| `hazard-staircase` | 12 | 10 | 9 | 10 |
 | `rooftop-ambush` | 6 *(0 if `t < 8` s)* | 10 | 9 | 9 |
 | `target-feint-weave` | 0 | 10 | 9 | 10 |
 | `cloud-dive-swoop` | 0 | 10 | 8 | 8 |
